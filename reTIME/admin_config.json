@@ -2,6 +2,7 @@
   "admin_user": "admin",
   "admin_password_hash": "67423eedab4eeb5fc934104c144beb95b4f87f70ae33d03d23b294060c8bb19b",
   "is_default_pw": false,
+  "updated_at": "",
   "rules": {
     "tg_kham_phut": 5,
     "tg_cho_sau_kham_phut": 6,
@@ -18,8 +19,8 @@
   },
   "machine_defaults": {
     "Máy điện xung": 4,
-    "Máy từ trường": 1,
-    "Máy xoa bóp": 2,
+    "Máy từ trường": 2,
+    "Máy xoa bóp": 4,
     "Máy kéo dãn": 1,
     "Máy kéo": 1,
     "Máy siêu âm": 2,

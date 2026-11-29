@@ -332,6 +332,7 @@ st.markdown("""
 # HẰNG SỐ & HÀM TIỆN ÍCH CỐT LÕI
 # ==========================================
 ADMIN_CONFIG_FILE = "admin_config.json"
+DATA_RETENTION_DAYS = 30
 WEEKDAY_VN = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"]
 NS_COLS = ['Di_Lam', 'Ma_Nhan_Vien', 'Ten_Nhan_Vien', 'Ca_Lam_Viec', 'Gio_Bat_Dau', 'Gio_Tan_Ca', 'Tang_Ca', 'Gio_Tang_Ca', 'Ghi_Chu']
 THONGSO_COLS = ['Ma_Thu_Thuat', 'Ten_Thu_Thuat', 'Thoi_Gian_Thao_Tac_Phut', 'Thoi_Gian_Cho_Phut', 'Nguoi_Phu_Trach', 'Yeu_Cau_May_Moc', 'Ghi_Chu', 'Xep_Cuoi']
@@ -354,8 +355,8 @@ DEFAULT_RULES = {
 
 DEFAULT_MACHINE_CAPS = {
     'Máy điện xung': 4,
-    'Máy từ trường': 1,
-    'Máy xoa bóp': 2,
+    'Máy từ trường': 2,
+    'Máy xoa bóp': 4,
     'Máy kéo dãn': 1,
     'Máy kéo': 1,
     'Máy siêu âm': 2,
@@ -416,7 +417,7 @@ def hash_password(pw: str) -> str:
     return hashlib.sha256(str(pw).encode('utf-8')).hexdigest()
 
 def cleanup_old_files():
-    limit_date = datetime.today().date() - timedelta(days=7)
+    limit_date = datetime.today().date() - timedelta(days=DATA_RETENTION_DAYS)
     try:
         for f in os.listdir():
             if f.startswith(('ns_', 'bn_', 'sched_', 'may_')) and (f.endswith('.csv') or f.endswith('.json')):
@@ -525,7 +526,7 @@ def update_gsheets_safe(worksheet_name, df_day, date_str):
                 df_all = pd.DataFrame(columns=['Date'] + list(df_day.columns))
         except: df_all = pd.DataFrame(columns=['Date'] + list(df_day.columns))
 
-        limit_date_str = (datetime.today().date() - timedelta(days=7)).strftime("%Y-%m-%d")
+        limit_date_str = (datetime.today().date() - timedelta(days=DATA_RETENTION_DAYS)).strftime("%Y-%m-%d")
         df_all = df_all[df_all['Date'] >= limit_date_str]
         df_all = df_all[df_all['Date'] != date_str]
 
@@ -560,7 +561,7 @@ def get_fallback_from_db(worksheet_name, target_date):
     except: return None
 
 def get_fallback_file(prefix, ext, target_date):
-    for i in range(1, 8):
+    for i in range(1, DATA_RETENTION_DAYS + 1):
         test_date = target_date - timedelta(days=i)
         test_path = f"{prefix}_{test_date.strftime('%Y-%m-%d')}.{ext}"
         if os.path.exists(test_path): return test_path
@@ -632,33 +633,77 @@ def build_default_admin_config():
         "thong_so": thongso_rows,
     }
 
+def _parse_raw_admin_config(raw, default_cfg):
+    merged_rules = {**DEFAULT_RULES, **(raw.get("rules") or {})}
+    raw_mach = raw.get("machine_defaults")
+    source_mach = raw_mach if (isinstance(raw_mach, dict) and len(raw_mach) > 0) else DEFAULT_MACHINE_CAPS
+    cleaned_mach = {}
+    for k, v in source_mach.items():
+        name_k = clean_str(k)
+        if not name_k or name_k in ('Không', 'Không dùng máy'): continue
+        try: cleaned_mach[name_k] = max(0, int(v))
+        except: cleaned_mach[name_k] = 1
+    df_ts = normalize_thongso_df(pd.DataFrame(raw.get("thong_so") or default_cfg["thong_so"]))
+    return {
+        "admin_user": clean_str(raw.get("admin_user", "admin")) or "admin",
+        "admin_password_hash": clean_str(raw.get("admin_password_hash")) or default_cfg["admin_password_hash"],
+        "is_default_pw": bool(raw.get("is_default_pw", True)),
+        "updated_at": clean_str(raw.get("updated_at", "")),
+        "rules": merged_rules,
+        "machine_defaults": cleaned_mach,
+        "thong_so": df_ts.to_dict('records'),
+    }
+
+def _load_admin_config_from_gsheets():
+    if not USE_GSHEETS: return None
+    try:
+        df_cfg = conn.read(worksheet="CauHinhAdmin", ttl=0)
+        if df_cfg is not None and not df_cfg.empty and 'Config_JSON' in df_cfg.columns:
+            raw_json = clean_str(df_cfg.iloc[0]['Config_JSON'])
+            if raw_json:
+                return json.loads(raw_json)
+    except Exception:
+        pass
+    return None
+
+def _save_admin_config_to_gsheets(cfg):
+    if not USE_GSHEETS: return
+    try:
+        df_cfg = pd.DataFrame([{
+            'Updated_At': cfg.get('updated_at', ''),
+            'Config_JSON': json.dumps(cfg, ensure_ascii=False)
+        }])
+        conn.update(worksheet="CauHinhAdmin", data=df_cfg)
+    except Exception:
+        pass
+
 def load_admin_config():
     current_dir = os.path.dirname(os.path.abspath(__file__))
     cfg_path = os.path.join(current_dir, ADMIN_CONFIG_FILE)
     default_cfg = build_default_admin_config()
+    local_raw = None
     if os.path.exists(cfg_path):
         try:
             with open(cfg_path, 'r', encoding='utf-8') as f:
-                raw = json.load(f)
-            merged_rules = {**DEFAULT_RULES, **(raw.get("rules") or {})}
-            merged_mach = {**DEFAULT_MACHINE_CAPS, **(raw.get("machine_defaults") or {})}
-            cleaned_mach = {}
-            for k, v in merged_mach.items():
-                name_k = clean_str(k)
-                if not name_k or name_k in ('Không', 'Không dùng máy'): continue
-                try: cleaned_mach[name_k] = max(0, int(v))
-                except: cleaned_mach[name_k] = 1
-            df_ts = normalize_thongso_df(pd.DataFrame(raw.get("thong_so") or default_cfg["thong_so"]))
-            return {
-                "admin_user": clean_str(raw.get("admin_user", "admin")) or "admin",
-                "admin_password_hash": clean_str(raw.get("admin_password_hash")) or default_cfg["admin_password_hash"],
-                "is_default_pw": bool(raw.get("is_default_pw", True)),
-                "rules": merged_rules,
-                "machine_defaults": cleaned_mach,
-                "thong_so": df_ts.to_dict('records'),
-            }
+                local_raw = json.load(f)
+        except Exception:
+            local_raw = None
+    cloud_raw = _load_admin_config_from_gsheets()
+    chosen_raw = None
+    if local_raw and cloud_raw:
+        t_loc = clean_str(local_raw.get("updated_at", ""))
+        t_cld = clean_str(cloud_raw.get("updated_at", ""))
+        chosen_raw = cloud_raw if (t_cld and t_cld > t_loc) else local_raw
+    else:
+        chosen_raw = local_raw or cloud_raw
+    if chosen_raw:
+        parsed = _parse_raw_admin_config(chosen_raw, default_cfg)
+        try:
+            with open(cfg_path, 'w', encoding='utf-8') as f:
+                json.dump(parsed, f, ensure_ascii=False, indent=2)
         except Exception:
             pass
+        return parsed
     try:
         with open(cfg_path, 'w', encoding='utf-8') as f:
             json.dump(default_cfg, f, ensure_ascii=False, indent=2)
@@ -671,8 +716,10 @@ def save_admin_config(cfg, sync_excel=True):
     cfg_path = os.path.join(current_dir, ADMIN_CONFIG_FILE)
     df_ts = normalize_thongso_df(pd.DataFrame(cfg.get("thong_so", [])))
     cfg["thong_so"] = df_ts.to_dict('records')
+    cfg["updated_at"] = datetime.now().isoformat(timespec="seconds")
     with open(cfg_path, 'w', encoding='utf-8') as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
+    _save_admin_config_to_gsheets(cfg)
     excel_err = None
     if sync_excel:
         xlsx_path = os.path.join(current_dir, 'data.xlsx')
@@ -706,7 +753,7 @@ CA_DEFAULTS = {
     "Cả ngày": (parse_time_input(rules_cfg.get("ca_ngay_start", "07:10")) or "07:10", parse_time_input(rules_cfg.get("ca_ngay_end", "17:00")) or "17:00"),
 }
 DEFAULT_OT = clean_str(rules_cfg.get("default_ot", "11:00-12:00, 17:00-18:00")) or "11:00-12:00, 17:00-18:00"
-MACHINE_DEFAULTS = {**DEFAULT_MACHINE_CAPS, **admin_cfg.get("machine_defaults", {})}
+MACHINE_DEFAULTS = dict(admin_cfg.get("machine_defaults") or DEFAULT_MACHINE_CAPS)
 
 danh_sach_thu_thuat = df_thongso['Ten_Thu_Thuat'].tolist()
 ma_thu_thuat_dict = dict(zip(df_thongso['Ten_Thu_Thuat'], df_thongso['Ma_Thu_Thuat']))
@@ -794,9 +841,12 @@ def normalize_ns(df):
     extra = [c for c in df.columns if c not in NS_COLS]
     return df[NS_COLS + extra].reset_index(drop=True)
 
-def get_default_may():
+def get_default_may(cfg=None):
+    cur_cfg = cfg if cfg is not None else st.session_state.get('admin_cfg', admin_cfg)
+    cur_ts = normalize_thongso_df(pd.DataFrame(cur_cfg.get("thong_so", [])))
+    cur_mdefs = dict(cur_cfg.get("machine_defaults") or DEFAULT_MACHINE_CAPS)
     rows, seen = [], {}
-    for _, r in df_thongso.iterrows():
+    for _, r in cur_ts.iterrows():
         may = clean_str(r['Yeu_Cau_May_Moc'])
         if not may or may in ('Không', 'Không dùng máy'): continue
         tt = clean_str(r['Ten_Thu_Thuat'])
@@ -805,7 +855,7 @@ def get_default_may():
         cho = int(r['Thoi_Gian_Cho_Phut'])
         tg_str = f"{thao_tac}p + {cho}p chờ" if cho > 0 else f"{thao_tac}p"
         if may not in seen:
-            def_cap = int(MACHINE_DEFAULTS.get(may, 1))
+            def_cap = int(cur_mdefs.get(may, 1))
             seen[may] = len(rows)
             rows.append({
                 'Ten_May': may, 'Thu_Thuat': tt, 'Phu_Trach': pt, 'Thoi_Gian': tg_str,
@@ -817,7 +867,7 @@ def get_default_may():
                 rows[idx]['Thu_Thuat'] += f", {tt}"
             if pt not in rows[idx]['Phu_Trach'].split('/'):
                 rows[idx]['Phu_Trach'] += f"/{pt}"
-    for m_extra, cap_extra in admin_cfg.get("machine_defaults", {}).items():
+    for m_extra, cap_extra in cur_mdefs.items():
         if m_extra and m_extra not in ('Không', 'Không dùng máy') and m_extra not in seen:
             seen[m_extra] = len(rows)
             rows.append({
@@ -826,8 +876,10 @@ def get_default_may():
             })
     return pd.DataFrame(rows, columns=MAY_COLS)
 
-def normalize_may(df):
-    base = get_default_may()
+def normalize_may(df, cfg=None):
+    cur_cfg = cfg if cfg is not None else st.session_state.get('admin_cfg', admin_cfg)
+    cur_mdefs = dict(cur_cfg.get("machine_defaults") or DEFAULT_MACHINE_CAPS)
+    base = get_default_may(cur_cfg)
     if df is None or df.empty or 'Ten_May' not in df.columns:
         return base
     sl_map, gc_map = {}, {}
@@ -835,7 +887,7 @@ def normalize_may(df):
         m = clean_str(r.get('Ten_May', ''))
         if not m: continue
         try:
-            v = int(float(r.get('So_Luong', MACHINE_DEFAULTS.get(m, 1))))
+            v = int(float(r.get('So_Luong', cur_mdefs.get(m, 1))))
             sl_map[m] = max(0, v)
         except (TypeError, ValueError):
             pass
@@ -1107,7 +1159,7 @@ st.markdown(f"""
         <div class='kpi-sub'>{_n_bs} Bác sĩ · {_n_ktv} Kỹ thuật viên</div>
     </div>
     <div class='kpi-card kpi-teal'>
-        <div class='kpi-label'>🔌 Thiết bị sẵn sàng</div>
+        <div class='kpi-label'>🎛️ Thiết bị sẵn sàng</div>
         <div class='kpi-value'>{_tot_may} / {_def_may} máy</div>
         <div class='kpi-sub'>{"⚠️ " + str(_zero_may) + " loại máy tạm ngưng" if _zero_may > 0 else "✅ Tất cả máy đang hoạt động"}</div>
     </div>
@@ -1135,16 +1187,17 @@ if st.session_state.is_admin:
         section_header("ADMIN", "CÀI ĐẶT HỆ THỐNG (QUẢN TRỊ VIÊN)", "Admin mới chỉnh sửa được", "#4F46E5", accent="indigo")
         tab_tt, tab_may, tab_rule = st.tabs([
             "🩺 Thông số Thủ thuật & Thời gian",
-            "🔌 Số lượng Máy",
+            "🎛️ Số lượng Máy",
             "⏱️ Quy tắc Xếp lịch & Tài khoản"
         ])
 
         with tab_tt:
-            st.caption("Chỉnh sửa thủ thuật, thời gian thao tác, thời gian chờ, người phụ trách, loại máy yêu cầu và tùy chọn **Xếp sau cùng** (ví dụ: Thuỷ châm xếp sau các thủ thuật khác).")
+            st.caption("Chỉnh sửa thủ thuật, thời gian thao tác, thời gian chờ, người phụ trách, loại máy yêu cầu và tùy chọn **Xếp sau cùng** (ví dụ: Thuỷ châm xếp sau các thủ thuật khác). Mọi thay đổi được lưu làm mặc định lâu dài.")
             may_options = ["Không"] + sorted(list(set(list(MACHINE_DEFAULTS.keys()) + df_thongso['Yeu_Cau_May_Moc'].tolist()) - {"Không", "Không dùng máy", ""}))
             df_ts_edit_view = df_thongso.copy()
             df_ts_edit_view['Tong_Thoi_Gian'] = df_ts_edit_view['Thoi_Gian_Thao_Tac_Phut'] + df_ts_edit_view['Thoi_Gian_Cho_Phut']
             df_ts_edit_view = df_ts_edit_view[['Ma_Thu_Thuat', 'Ten_Thu_Thuat', 'Thoi_Gian_Thao_Tac_Phut', 'Thoi_Gian_Cho_Phut', 'Tong_Thoi_Gian', 'Nguoi_Phu_Trach', 'Yeu_Cau_May_Moc', 'Xep_Cuoi', 'Ghi_Chu']]
+            df_ts_edit_view.insert(0, 'STT', range(1, len(df_ts_edit_view) + 1))
 
             edited_ts = st.data_editor(
                 df_ts_edit_view,
@@ -1153,6 +1206,7 @@ if st.session_state.is_admin:
                 hide_index=True,
                 use_container_width=True,
                 column_config={
+                    "STT": st.column_config.NumberColumn("STT", disabled=True, width="small"),
                     "Ma_Thu_Thuat": st.column_config.TextColumn("Mã TT", width="small"),
                     "Ten_Thu_Thuat": st.column_config.TextColumn("Tên Thủ thuật", width="large", required=True),
                     "Thoi_Gian_Thao_Tac_Phut": st.column_config.NumberColumn("Thao tác (phút)", min_value=1, max_value=180, step=1, required=True),
@@ -1165,26 +1219,25 @@ if st.session_state.is_admin:
                 }
             )
             if st.button("💾 Lưu cấu hình Thủ thuật", type="primary", key="admin_save_ts"):
-                df_clean = normalize_thongso_df(edited_ts.drop(columns=['Tong_Thoi_Gian'], errors='ignore'))
+                df_clean = normalize_thongso_df(edited_ts.drop(columns=['STT', 'Tong_Thoi_Gian'], errors='ignore'))
                 new_cfg = dict(admin_cfg)
                 new_cfg["thong_so"] = df_clean.to_dict('records')
                 err = save_admin_config(new_cfg, sync_excel=True)
                 st.session_state.admin_cfg = new_cfg
                 st.session_state.admin_ver = st.session_state.get('admin_ver', 0) + 1
-                # Cập nhật lại bảng máy móc hiện tại
-                df_thongso_tmp = df_clean
-                st.session_state.may_data = normalize_may(st.session_state.may_data)
+                st.session_state.may_data = normalize_may(st.session_state.may_data, cfg=new_cfg)
                 st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
                 st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
-                msg = "✅ Đã lưu thông số Thủ thuật. Thuật toán sẽ xếp lịch theo cấu hình mới này."
+                msg = "✅ Đã lưu thông số Thủ thuật làm mặc định. Thuật toán sẽ xếp lịch theo cấu hình mới này."
                 if err: msg += f" (Lưu ý: không ghi đè được data.xlsx do file đang mở: {err})"
                 st.session_state.admin_save_msg = msg
                 st.rerun()
 
         with tab_may:
-            st.caption("Cài đặt số lượng máy mặc định của khoa (làm chuẩn cho mọi ngày mới và nút Khôi phục mặc định).")
+            st.caption("Cài đặt số lượng máy mặc định của khoa (làm chuẩn lâu dài cho mọi ngày mới và nút Khôi phục mặc định).")
             m_def_rows = [{"Ten_May": k, "So_Luong_Mac_Dinh": int(v)} for k, v in MACHINE_DEFAULTS.items() if k not in ('Không', 'Không dùng máy')]
             df_m_def = pd.DataFrame(m_def_rows)
+            df_m_def.insert(0, 'STT', range(1, len(df_m_def) + 1))
             edited_m_def = st.data_editor(
                 df_m_def,
                 key=f"admin_may_def_editor_{st.session_state.get('admin_ver', 0)}",
@@ -1192,6 +1245,7 @@ if st.session_state.is_admin:
                 hide_index=True,
                 use_container_width=True,
                 column_config={
+                    "STT": st.column_config.NumberColumn("STT", disabled=True, width="small"),
                     "Ten_May": st.column_config.TextColumn("Tên loại máy", required=True),
                     "So_Luong_Mac_Dinh": st.column_config.NumberColumn("Số lượng mặc định", min_value=0, max_value=100, step=1, required=True),
                 }
@@ -1216,11 +1270,13 @@ if st.session_state.is_admin:
                         m_name = cur_may.at[idx_c, 'Ten_May']
                         if m_name in new_mach:
                             cur_may.at[idx_c, 'So_Luong'] = new_mach[m_name]
-                    st.session_state.may_data = normalize_may(cur_may)
+                    st.session_state.may_data = normalize_may(cur_may, cfg=new_cfg)
                     save_may_data_db(st.session_state.may_data, date_str)
+                else:
+                    st.session_state.may_data = normalize_may(st.session_state.may_data, cfg=new_cfg)
                 st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
                 st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
-                st.session_state.admin_save_msg = "✅ Đã lưu số lượng máy mặc định."
+                st.session_state.admin_save_msg = "✅ Đã lưu số lượng máy mặc định mới (không tự reset lại)."
                 st.rerun()
 
         with tab_rule:
@@ -1278,7 +1334,7 @@ if st.session_state.is_admin:
                 save_admin_config(reset_cfg, sync_excel=True)
                 st.session_state.admin_cfg = reset_cfg
                 st.session_state.admin_ver = st.session_state.get('admin_ver', 0) + 1
-                st.session_state.may_data = get_default_may()
+                st.session_state.may_data = get_default_may(cfg=reset_cfg)
                 st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
                 st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
                 save_may_data_db(st.session_state.may_data, date_str)
@@ -1311,91 +1367,94 @@ else:
         df_ro = df_thongso.copy()
         df_ro['Tổng (phút)'] = df_ro['Thoi_Gian_Thao_Tac_Phut'] + df_ro['Thoi_Gian_Cho_Phut']
         df_ro['Thứ tự'] = df_ro['Xep_Cuoi'].map(lambda x: "⏳ Xếp sau các thủ thuật khác" if x else "Bình thường")
-        st.dataframe(
-            df_ro[['Ma_Thu_Thuat', 'Ten_Thu_Thuat', 'Thoi_Gian_Thao_Tac_Phut', 'Thoi_Gian_Cho_Phut', 'Tổng (phút)', 'Nguoi_Phu_Trach', 'Yeu_Cau_May_Moc', 'Thứ tự']].rename(
-                columns={
-                    'Ma_Thu_Thuat': 'Mã', 'Ten_Thu_Thuat': 'Tên thủ thuật',
-                    'Thoi_Gian_Thao_Tac_Phut': 'Thao tác (p)', 'Thoi_Gian_Cho_Phut': 'Chờ (p)',
-                    'Nguoi_Phu_Trach': 'Phụ trách', 'Yeu_Cau_May_Moc': 'Máy yêu cầu'
-                }
-            ),
-            hide_index=True, use_container_width=True
-        )
+        df_ro_view = df_ro[['Ma_Thu_Thuat', 'Ten_Thu_Thuat', 'Thoi_Gian_Thao_Tac_Phut', 'Thoi_Gian_Cho_Phut', 'Tổng (phút)', 'Nguoi_Phu_Trach', 'Yeu_Cau_May_Moc', 'Thứ tự']].rename(
+            columns={
+                'Ma_Thu_Thuat': 'Mã', 'Ten_Thu_Thuat': 'Tên thủ thuật',
+                'Thoi_Gian_Thao_Tac_Phut': 'Thao tác (p)', 'Thoi_Gian_Cho_Phut': 'Chờ (p)',
+                'Nguoi_Phu_Trach': 'Phụ trách', 'Yeu_Cau_May_Moc': 'Máy yêu cầu'
+            }
+        ).reset_index(drop=True)
+        df_ro_view.insert(0, 'STT', range(1, len(df_ro_view) + 1))
+        st.dataframe(df_ro_view, hide_index=True, use_container_width=True)
         st.caption(f"ℹ️ Quy tắc: Khám bệnh **{TG_KHAM}p** · Làm thủ thuật sau khám bệnh **{TG_SAU_KHAM}p** · Giãn cách chuyển lượt **{TG_BUFFER}p**. Đăng nhập **Admin** ở góc trên hoặc thanh bên để thay đổi thông số này.")
 
 # ==========================================
-# KHU VỰC 1: QUẢN LÝ NHÂN SỰ
+# KHU VỰC 1: QUẢN LÝ NHÂN SỰ (MENU XỔ XUỐNG)
 # ==========================================
 with st.container(border=True, key="sec_block_01"):
     section_header("01", "CẬP NHẬT NHÂN SỰ LÀM VIỆC", f"{_n_bs} BS · {_n_ktv} KTV đang trực", "#0284C7", accent="blue")
 
-    with st.expander("⚙️ Quản lý Nhân sự (Thêm mới / Xóa)"):
-        st.markdown("**➕ Thêm nhân viên mới**")
-        col_n1, col_n2, col_n3 = st.columns([2, 1, 1])
-        with col_n1: new_ten = st.text_input("Họ và Tên Nhân viên", key="new_staff_name")
-        with col_n2: new_role = st.selectbox("Vai trò", ["Bác sĩ", "Kỹ thuật viên"], key="new_staff_role")
-        with col_n3:
-            st.write("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
-            if st.button("Lưu nhân viên", type="primary"):
-                if new_ten.strip():
-                    prefix = "bs" if new_role == "Bác sĩ" else "ktv"
-                    new_ma = f"{prefix}-{new_ten.split()[-1]}{len(st.session_state.ns_data)}"
-                    new_row = pd.DataFrame([{'Di_Lam': True, 'Ma_Nhan_Vien': new_ma, 'Ten_Nhan_Vien': new_ten, 'Ca_Lam_Viec': 'Cả ngày', 'Gio_Bat_Dau': CA_DEFAULTS['Cả ngày'][0], 'Gio_Tan_Ca': CA_DEFAULTS['Cả ngày'][1], 'Tang_Ca': False, 'Gio_Tang_Ca': '', 'Ghi_Chu': ''}])
-                    st.session_state.ns_data = normalize_ns(pd.concat([st.session_state.ns_data, new_row], ignore_index=True))
-                    st.session_state.ns_ver = st.session_state.get('ns_ver', 0) + 1
+    with st.expander(f"👥 Bấm để mở / thu gọn danh sách nhân sự làm việc ({_n_bs} BS · {_n_ktv} KTV đang trực)", expanded=False):
+        tab_ns_list, tab_ns_manage = st.tabs(["📋 Bảng phân công nhân sự hôm nay", "⚙️ Thêm mới / Xóa nhân sự"])
+
+        with tab_ns_list:
+            ns_display = st.session_state.ns_data.copy()
+            ns_display.insert(0, 'STT', range(1, len(ns_display) + 1))
+
+            st.caption(f"⏱️ App xếp lịch trong khung **Giờ bắt đầu → Giờ tan ca** (bỏ qua giờ nghỉ trưa {LUNCH_START}–{LUNCH_END} trừ khi cài khung giờ nằm trong giờ trưa hoặc sau 17:00). "
+                       f"Đổi 'Ca làm' sẽ tự điền giờ mặc định. Tích **Tăng ca** để dồn ca vượt giờ vào khung tăng ca (Vd: {DEFAULT_OT}).")
+            edited_ns = st.data_editor(
+                ns_display, key=f"ns_editor_widget_{st.session_state.get('ns_ver', 0)}",
+                column_config={
+                    "STT": st.column_config.NumberColumn("STT", disabled=True, width="small"),
+                    "Di_Lam": st.column_config.CheckboxColumn("Đi làm?", default=True),
+                    "Ma_Nhan_Vien": st.column_config.TextColumn("Mã NV", disabled=True),
+                    "Ten_Nhan_Vien": st.column_config.TextColumn("Họ và Tên"),
+                    "Ca_Lam_Viec": st.column_config.SelectboxColumn("Ca làm", options=["Sáng", "Chiều", "Cả ngày"]),
+                    "Gio_Bat_Dau": st.column_config.TextColumn(f"Giờ bắt đầu (Vd: {CA_DEFAULTS['Cả ngày'][0]})"),
+                    "Gio_Tan_Ca": st.column_config.TextColumn(f"Giờ tan ca (Vd: {CA_DEFAULTS['Cả ngày'][1]})"),
+                    "Tang_Ca": st.column_config.CheckboxColumn("Tăng ca?", default=False),
+                    "Gio_Tang_Ca": st.column_config.TextColumn(f"Giờ tăng ca (Vd: {DEFAULT_OT})"),
+                    "Ghi_Chu": "Ghi chú"
+                }, hide_index=True, use_container_width=True
+            )
+
+            edited_ns_clean = edited_ns.drop(columns=['STT']).reset_index(drop=True)
+            if not edited_ns_clean.equals(st.session_state.ns_data):
+                old_ns = st.session_state.ns_data
+                new_ns = edited_ns_clean.copy()
+                for i in range(min(len(new_ns), len(old_ns))):
+                    ca_new = new_ns.at[i, 'Ca_Lam_Viec']
+                    if ca_new != old_ns.at[i, 'Ca_Lam_Viec'] and ca_new in CA_DEFAULTS:
+                        new_ns.at[i, 'Gio_Bat_Dau'], new_ns.at[i, 'Gio_Tan_Ca'] = CA_DEFAULTS[ca_new]
+                new_ns = normalize_ns(new_ns)
+                changed = not new_ns.equals(old_ns)
+                need_refresh = not new_ns.astype(str).equals(edited_ns_clean.reindex(columns=new_ns.columns).astype(str))
+                if changed:
+                    st.session_state.ns_data = new_ns
                     save_ns_data_db(st.session_state.ns_data, date_str)
-                    st.rerun()
+                if need_refresh: st.session_state.ns_ver = st.session_state.get('ns_ver', 0) + 1
+                if changed or need_refresh: st.rerun()
 
-        st.divider()
-        st.markdown("**🗑️ Xóa nhân viên**")
-        col_d1, col_d2, col_d3 = st.columns([2, 1, 1])
-        with col_d1: nv_xoa = st.selectbox("Chọn nhân viên cần xóa:", options=["-- Chọn --"] + st.session_state.ns_data['Ten_Nhan_Vien'].tolist(), key="del_staff_name")
-        with col_d2:
-            st.write("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
-            if st.button("Xóa nhân viên", type="secondary", use_container_width=True):
-                if nv_xoa != "-- Chọn --":
-                    st.session_state.ns_data = st.session_state.ns_data[st.session_state.ns_data['Ten_Nhan_Vien'] != nv_xoa].reset_index(drop=True)
-                    st.session_state.ns_ver = st.session_state.get('ns_ver', 0) + 1
-                    save_ns_data_db(st.session_state.ns_data, date_str)
-                    st.rerun()
+        with tab_ns_manage:
+            st.markdown("**➕ Thêm nhân viên mới**")
+            col_n1, col_n2, col_n3 = st.columns([2, 1, 1])
+            with col_n1: new_ten = st.text_input("Họ và Tên Nhân viên", key="new_staff_name")
+            with col_n2: new_role = st.selectbox("Vai trò", ["Bác sĩ", "Kỹ thuật viên"], key="new_staff_role")
+            with col_n3:
+                st.write("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
+                if st.button("Lưu nhân viên", type="primary"):
+                    if new_ten.strip():
+                        prefix = "bs" if new_role == "Bác sĩ" else "ktv"
+                        new_ma = f"{prefix}-{new_ten.split()[-1]}{len(st.session_state.ns_data)}"
+                        new_row = pd.DataFrame([{'Di_Lam': True, 'Ma_Nhan_Vien': new_ma, 'Ten_Nhan_Vien': new_ten, 'Ca_Lam_Viec': 'Cả ngày', 'Gio_Bat_Dau': CA_DEFAULTS['Cả ngày'][0], 'Gio_Tan_Ca': CA_DEFAULTS['Cả ngày'][1], 'Tang_Ca': False, 'Gio_Tang_Ca': '', 'Ghi_Chu': ''}])
+                        st.session_state.ns_data = normalize_ns(pd.concat([st.session_state.ns_data, new_row], ignore_index=True))
+                        st.session_state.ns_ver = st.session_state.get('ns_ver', 0) + 1
+                        save_ns_data_db(st.session_state.ns_data, date_str)
+                        st.rerun()
 
-    ns_display = st.session_state.ns_data.copy()
-    ns_display.insert(0, 'STT', range(1, len(ns_display) + 1))
-
-    st.caption(f"⏱️ App xếp lịch trong khung **Giờ bắt đầu → Giờ tan ca** (bỏ qua giờ nghỉ trưa {LUNCH_START}–{LUNCH_END} trừ khi cài khung giờ nằm trong giờ trưa hoặc sau 17:00). "
-               f"Đổi 'Ca làm' sẽ tự điền giờ mặc định. Tích **Tăng ca** để dồn ca vượt giờ vào khung tăng ca (Vd: {DEFAULT_OT}).")
-    edited_ns = st.data_editor(
-        ns_display, key=f"ns_editor_widget_{st.session_state.get('ns_ver', 0)}",
-        column_config={
-            "STT": st.column_config.NumberColumn("STT", disabled=True),
-            "Di_Lam": st.column_config.CheckboxColumn("Đi làm?", default=True),
-            "Ma_Nhan_Vien": st.column_config.TextColumn("Mã NV", disabled=True),
-            "Ten_Nhan_Vien": st.column_config.TextColumn("Họ và Tên"),
-            "Ca_Lam_Viec": st.column_config.SelectboxColumn("Ca làm", options=["Sáng", "Chiều", "Cả ngày"]),
-            "Gio_Bat_Dau": st.column_config.TextColumn(f"Giờ bắt đầu (Vd: {CA_DEFAULTS['Cả ngày'][0]})"),
-            "Gio_Tan_Ca": st.column_config.TextColumn(f"Giờ tan ca (Vd: {CA_DEFAULTS['Cả ngày'][1]})"),
-            "Tang_Ca": st.column_config.CheckboxColumn("Tăng ca?", default=False),
-            "Gio_Tang_Ca": st.column_config.TextColumn(f"Giờ tăng ca (Vd: {DEFAULT_OT})"),
-            "Ghi_Chu": "Ghi chú"
-        }, hide_index=True, use_container_width=True
-    )
-
-    edited_ns_clean = edited_ns.drop(columns=['STT']).reset_index(drop=True)
-    if not edited_ns_clean.equals(st.session_state.ns_data):
-        old_ns = st.session_state.ns_data
-        new_ns = edited_ns_clean.copy()
-        for i in range(min(len(new_ns), len(old_ns))):
-            ca_new = new_ns.at[i, 'Ca_Lam_Viec']
-            if ca_new != old_ns.at[i, 'Ca_Lam_Viec'] and ca_new in CA_DEFAULTS:
-                new_ns.at[i, 'Gio_Bat_Dau'], new_ns.at[i, 'Gio_Tan_Ca'] = CA_DEFAULTS[ca_new]
-        new_ns = normalize_ns(new_ns)
-        changed = not new_ns.equals(old_ns)
-        need_refresh = not new_ns.astype(str).equals(edited_ns_clean.reindex(columns=new_ns.columns).astype(str))
-        if changed:
-            st.session_state.ns_data = new_ns
-            save_ns_data_db(st.session_state.ns_data, date_str)
-        if need_refresh: st.session_state.ns_ver = st.session_state.get('ns_ver', 0) + 1
-        if changed or need_refresh: st.rerun()
+            st.divider()
+            st.markdown("**🗑️ Xóa nhân viên**")
+            col_d1, col_d2, col_d3 = st.columns([2, 1, 1])
+            with col_d1: nv_xoa = st.selectbox("Chọn nhân viên cần xóa:", options=["-- Chọn --"] + st.session_state.ns_data['Ten_Nhan_Vien'].tolist(), key="del_staff_name")
+            with col_d2:
+                st.write("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
+                if st.button("Xóa nhân viên", type="secondary", use_container_width=True):
+                    if nv_xoa != "-- Chọn --":
+                        st.session_state.ns_data = st.session_state.ns_data[st.session_state.ns_data['Ten_Nhan_Vien'] != nv_xoa].reset_index(drop=True)
+                        st.session_state.ns_ver = st.session_state.get('ns_ver', 0) + 1
+                        save_ns_data_db(st.session_state.ns_data, date_str)
+                        st.rerun()
 
     for _, r in st.session_state.ns_data[st.session_state.ns_data['Di_Lam'] == True].iterrows():
         if r['Gio_Tan_Ca'] <= r['Gio_Bat_Dau']:
@@ -1710,7 +1769,7 @@ with st.container(border=True, key="sec_block_02"):
             if src.startswith("📅"):
                 saved = list_saved_bn_dates()
                 if not saved:
-                    st.info("Chưa có ngày nào được lưu (app chỉ giữ dữ liệu 7 ngày gần nhất). Hãy dùng tuỳ chọn 'Từ file Excel'.")
+                    st.info("Chưa có ngày nào được lưu (app giữ dữ liệu trong 1 tháng / 30 ngày gần nhất). Hãy dùng tuỳ chọn 'Từ file Excel'.")
                 else:
                     d_sel = st.selectbox("Chọn ngày nguồn:", options=list(saved.keys()), key="import_src_date",
                                          format_func=lambda d: f"{WEEKDAY_VN[datetime.strptime(d, '%Y-%m-%d').weekday()]}, {datetime.strptime(d, '%Y-%m-%d').strftime('%d/%m/%Y')} — {saved[d]} BN")
@@ -1735,9 +1794,12 @@ with st.container(border=True, key="sec_block_02"):
                         for w in warns: st.markdown(f"- {w}")
                 st.caption(f"Đánh dấu/bỏ chọn BN cần nhập. Cột 'Khám bệnh' đã đặt sẵn theo {WEEKDAY_VN[selected_date.weekday()]} "
                            f"({'không khám' if is_weekend else 'có khám'}), có thể sửa từng dòng. Y lệnh có thể chỉnh lại sau khi nhập.")
+                df_cand_view = df_cand.copy()
+                df_cand_view.insert(0, 'STT', range(1, len(df_cand_view) + 1))
                 edited_cand = st.data_editor(
-                    df_cand, key=f"import_editor_{src_key}_{keep_times}_{date_str}", hide_index=True, use_container_width=True, num_rows="fixed",
+                    df_cand_view, key=f"import_editor_{src_key}_{keep_times}_{date_str}", hide_index=True, use_container_width=True, num_rows="fixed",
                     column_config={
+                        "STT": st.column_config.NumberColumn("STT", disabled=True, width="small"),
                         "Chon": st.column_config.CheckboxColumn("Chọn"),
                         "Ma_BN": st.column_config.TextColumn("Mã BN", disabled=True),
                         "Ten_BN": st.column_config.TextColumn("Tên BN"),
@@ -2406,7 +2468,8 @@ with st.container(border=True, key="sec_block_03"):
                     st.caption("ℹ️ Thủ thuật ⭐ Ưu tiên được xếp trước trong giờ hành chính; thủ thuật ngoài giờ hành chính được phân cho nhân viên ⏰ Tăng ca; giờ của BN cũ được giữ nguyên nếu còn nằm trong khung giờ làm việc và tuân thủ quy tắc hiện hành:")
                     df_ch_view = _changed[['Ten_BN', 'Task', 'Ten_NV_Full', 'Start_str', 'Finish_str', 'Ghi_Chu_TD']].rename(
                         columns={'Ten_BN': 'Bệnh nhân', 'Task': 'Thủ thuật', 'Ten_NV_Full': 'Nhân viên', 'Start_str': 'Bắt đầu', 'Finish_str': 'Kết thúc', 'Ghi_Chu_TD': 'Ghi chú'}
-                    )
+                    ).reset_index(drop=True)
+                    df_ch_view.insert(0, 'STT', range(1, len(df_ch_view) + 1))
                     st.dataframe(style_schedule_table(df_ch_view), hide_index=True, use_container_width=True)
 
             df_export = df_schedule.copy()
@@ -2417,6 +2480,8 @@ with st.container(border=True, key="sec_block_03"):
             for _ecol in ['Nhân Viên', 'Mã BN', 'Tên Bệnh Nhân', 'Thủ thuật', 'Ghi chú thay đổi']:
                 df_export[_ecol] = df_export[_ecol].apply(safe_excel_cell)
             df_export.sort_values(by=['Nhân Viên', 'Bắt Đầu'], inplace=True)
+            df_export = df_export.reset_index(drop=True)
+            df_export.insert(0, 'STT', range(1, len(df_export) + 1))
 
             buffer = io.BytesIO()
             with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
@@ -2439,7 +2504,8 @@ if 'df_schedule' in st.session_state and df_schedule_ready:
                     df_nv = df_schedule[df_schedule['Ten_NV_Full'].str.contains(nv_chon, regex=False)].sort_values(by='Start')
                     df_nv_view = df_nv[['Start_str', 'Finish_str', 'Task', 'Ten_BN', 'Ghi_Chu_TD']].rename(
                         columns={'Start_str': 'Bắt đầu', 'Finish_str': 'Kết thúc', 'Task': 'Công việc', 'Ten_BN': 'Bệnh nhân', 'Ghi_Chu_TD': 'Ghi chú'}
-                    )
+                    ).reset_index(drop=True)
+                    df_nv_view.insert(0, 'STT', range(1, len(df_nv_view) + 1))
                     st.dataframe(style_schedule_table(df_nv_view), hide_index=True, use_container_width=True)
 
         with col_tc_bn:
@@ -2449,7 +2515,8 @@ if 'df_schedule' in st.session_state and df_schedule_ready:
                     df_bn = df_schedule[df_schedule['Ten_BN'] == bn_chon].sort_values(by='Start')
                     df_bn_view = df_bn[['Start_str', 'Finish_str', 'Task', 'Ten_NV_Full', 'Ghi_Chu_TD']].rename(
                         columns={'Start_str': 'Bắt đầu', 'Finish_str': 'Kết thúc', 'Task': 'Thủ thuật', 'Ten_NV_Full': 'Nhân viên phụ trách', 'Ghi_Chu_TD': 'Ghi chú'}
-                    )
+                    ).reset_index(drop=True)
+                    df_bn_view.insert(0, 'STT', range(1, len(df_bn_view) + 1))
                     st.dataframe(style_schedule_table(df_bn_view), hide_index=True, use_container_width=True)
 
         with st.expander("📊 HIỂN THỊ / THU GỌN BIỂU ĐỒ GANTT", expanded=False):
@@ -2521,10 +2588,13 @@ with st.container(border=True, key="sec_block_05"):
     if zero_msgs:
         st.warning("⚠️ **Máy đang ngưng hoạt động (SL = 0):** " + ", ".join(zero_msgs) + " — Các thủ thuật dùng máy này sẽ không thể xếp lịch.")
 
-    with st.expander(f"🔌 Bấm để mở / thu gọn bảng điều chỉnh số lượng máy ({total_may} / {total_def} máy đang hoạt động)", expanded=False):
+    with st.expander(f"🎛️ Bấm để mở / thu gọn bảng điều chỉnh số lượng máy ({total_may} / {total_def} máy đang hoạt động)", expanded=False):
         col_m_info, col_m_reset = st.columns([3.5, 1.2])
         with col_m_info:
-            st.caption(f"⚙️ Nhập số lượng máy thực tế hoạt động trong ngày (mặc định tổng **{total_def}** máy). Thuật toán sẽ xếp lịch dựa trên số lượng máy bạn nhập (nhập **0** nếu máy đang bảo trì/hỏng).")
+            if st.session_state.is_admin:
+                st.caption(f"🛡️ **Đang ở chế độ Admin:** Mọi thay đổi số lượng máy tại đây sẽ tự động lưu thành **mặc định mới** (không bị reset lại). Tổng mặc định hiện tại: **{total_def}** máy.")
+            else:
+                st.caption(f"⚙️ Nhập số lượng máy thực tế hoạt động trong ngày (mặc định tổng **{total_def}** máy). Thuật toán sẽ xếp lịch dựa trên số lượng máy bạn nhập (nhập **0** nếu máy đang bảo trì/hỏng).")
         with col_m_reset:
             if st.button("🔄 Khôi phục mặc định", use_container_width=True, key="btn_reset_may"):
                 st.session_state.may_data = get_default_may()
@@ -2536,23 +2606,41 @@ with st.container(border=True, key="sec_block_05"):
         tab_m_quick, tab_m_detail = st.tabs(["🎛️ Điều chỉnh nhanh theo ô số", "📋 Bảng chi tiết & Ghi chú tình trạng máy"])
         with tab_m_quick:
             may_df_cur = st.session_state.may_data
-            m_cols = st.columns(4)
             new_sl_values = []
-            for idx_m, r_m in may_df_cur.iterrows():
-                with m_cols[idx_m % 4]:
-                    cur_sl = int(r_m['So_Luong'])
-                    def_sl = int(r_m['So_Luong_Mac_Dinh'])
-                    val_m = st.number_input(
-                        f"🔌 {r_m['Ten_May']} (MĐ: {def_sl})",
-                        min_value=0, max_value=100, value=cur_sl, step=1,
-                        help=f"Thủ thuật: {r_m['Thu_Thuat']} · Phụ trách: {r_m['Phu_Trach']} · {r_m['Thoi_Gian']} · Mặc định: {def_sl} máy",
-                        key=f"may_num_{idx_m}_{st.session_state.get('may_ver', 0)}"
-                    )
-                    st.caption(f"_{r_m['Thu_Thuat']}_")
-                    new_sl_values.append(int(val_m))
+            rows_m = list(may_df_cur.iterrows())
+            for row_start in range(0, len(rows_m), 4):
+                m_cols = st.columns(4, gap="medium")
+                for col_i, (idx_m, r_m) in enumerate(rows_m[row_start:row_start + 4]):
+                    with m_cols[col_i]:
+                        with st.container(border=True):
+                            cur_sl = int(r_m['So_Luong'])
+                            def_sl = int(r_m['So_Luong_Mac_Dinh'])
+                            val_m = st.number_input(
+                                f"🎛️ {r_m['Ten_May']} (MĐ: {def_sl})",
+                                min_value=0, max_value=100, value=cur_sl, step=1,
+                                help=f"Thủ thuật: {r_m['Thu_Thuat']} · Phụ trách: {r_m['Phu_Trach']} · {r_m['Thoi_Gian']} · Mặc định: {def_sl} máy",
+                                key=f"may_num_{idx_m}_{st.session_state.get('may_ver', 0)}"
+                            )
+                            tt_esc = html_escape(str(r_m['Thu_Thuat']), quote=True)
+                            st.markdown(
+                                f"<div style='font-size:0.82rem; color:#64748B; font-style:italic; min-height:2.6em; line-height:1.3; margin-top:-6px;'>{tt_esc}</div>",
+                                unsafe_allow_html=True
+                            )
+                            new_sl_values.append(int(val_m))
 
             if new_sl_values != may_df_cur['So_Luong'].astype(int).tolist():
                 st.session_state.may_data['So_Luong'] = new_sl_values
+                if st.session_state.is_admin:
+                    new_mach = dict(admin_cfg.get("machine_defaults") or DEFAULT_MACHINE_CAPS)
+                    for idx_u, r_u in st.session_state.may_data.iterrows():
+                        new_mach[clean_str(r_u['Ten_May'])] = int(r_u['So_Luong'])
+                    new_cfg = dict(admin_cfg)
+                    new_cfg["machine_defaults"] = new_mach
+                    save_admin_config(new_cfg, sync_excel=False)
+                    st.session_state.admin_cfg = new_cfg
+                    st.session_state.admin_ver = st.session_state.get('admin_ver', 0) + 1
+                    st.session_state.may_data = normalize_may(st.session_state.may_data, cfg=new_cfg)
+                    st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
                 st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
                 save_may_data_db(st.session_state.may_data, date_str)
                 st.rerun()
@@ -2564,7 +2652,7 @@ with st.container(border=True, key="sec_block_05"):
                 may_display,
                 key=f"may_editor_widget_{st.session_state.get('may_ed_ver', 0)}",
                 column_config={
-                    "STT": st.column_config.NumberColumn("STT", disabled=True),
+                    "STT": st.column_config.NumberColumn("STT", disabled=True, width="small"),
                     "Ten_May": st.column_config.TextColumn("Tên máy móc", disabled=True),
                     "Thu_Thuat": st.column_config.TextColumn("Thủ thuật áp dụng", disabled=True),
                     "Phu_Trach": st.column_config.TextColumn("Phụ trách", disabled=True),
@@ -2577,6 +2665,16 @@ with st.container(border=True, key="sec_block_05"):
             )
             edited_may_clean = normalize_may(edited_may.drop(columns=['STT']))
             if not edited_may_clean.equals(st.session_state.may_data):
+                if st.session_state.is_admin:
+                    new_mach = dict(admin_cfg.get("machine_defaults") or DEFAULT_MACHINE_CAPS)
+                    for _, r_u in edited_may_clean.iterrows():
+                        new_mach[clean_str(r_u['Ten_May'])] = int(r_u['So_Luong'])
+                    new_cfg = dict(admin_cfg)
+                    new_cfg["machine_defaults"] = new_mach
+                    save_admin_config(new_cfg, sync_excel=False)
+                    st.session_state.admin_cfg = new_cfg
+                    st.session_state.admin_ver = st.session_state.get('admin_ver', 0) + 1
+                    edited_may_clean = normalize_may(edited_may_clean, cfg=new_cfg)
                 st.session_state.may_data = edited_may_clean
                 st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
                 st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
