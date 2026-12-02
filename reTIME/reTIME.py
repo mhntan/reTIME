@@ -83,10 +83,15 @@ components.html(f"""
         el.content = content;
     }}
 
-    upsertLink('retime-pwa-manifest', 'manifest', '/app/static/manifest.json');
-    upsertLink('retime-favicon', 'icon', '/app/static/favicon.png', {{ type: 'image/png', sizes: '48x48' }});
-    upsertLink('retime-shortcut-icon', 'shortcut icon', '/app/static/favicon.png');
-    upsertLink('retime-apple-icon', 'apple-touch-icon', '/app/static/apple-touch-icon.png', {{ sizes: '180x180' }});
+    const staticBase = (
+        (pWin.location.pathname && pWin.location.pathname.includes('/~/+/')) ||
+        (pWin.location.hostname && pWin.location.hostname.endsWith('.streamlit.app'))
+    ) ? '/~/+/app/static' : '/app/static';
+
+    upsertLink('retime-pwa-manifest', 'manifest', staticBase + '/manifest.json');
+    upsertLink('retime-favicon', 'icon', staticBase + '/favicon.png', {{ type: 'image/png', sizes: '48x48' }});
+    upsertLink('retime-shortcut-icon', 'shortcut icon', staticBase + '/favicon.png');
+    upsertLink('retime-apple-icon', 'apple-touch-icon', staticBase + '/apple-touch-icon.png', {{ sizes: '180x180' }});
     upsertMeta('retime-meta-capable', 'apple-mobile-web-app-capable', 'yes');
     upsertMeta('retime-meta-mob-capable', 'mobile-web-app-capable', 'yes');
     upsertMeta('retime-meta-title', 'apple-mobile-web-app-title', 'reTIME');
