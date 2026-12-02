@@ -2,7 +2,7 @@
   "admin_user": "admin",
   "admin_password_hash": "67423eedab4eeb5fc934104c144beb95b4f87f70ae33d03d23b294060c8bb19b",
   "is_default_pw": false,
-  "updated_at": "",
+  "updated_at": "2026-12-02T11:09:37",
   "rules": {
     "tg_kham_phut": 5,
     "tg_cho_sau_kham_phut": 6,

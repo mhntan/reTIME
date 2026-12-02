@@ -9,39 +9,248 @@ import re
 import hashlib
 import hmac
 import time
+import base64
 import unicodedata
 from html import escape as html_escape
 import streamlit.components.v1 as components
+try:
+    from PIL import Image as _PILImage
+except Exception:
+    _PILImage = None
 
 # ==========================================
-# THIẾT LẬP TRANG & UI/UX PRO MAX (CLINICAL SAAS)
+# THIẾT LẬP TRANG & LOGO TỪ logoreTIME.ico
 # ==========================================
-st.set_page_config(layout="wide", page_title="reTIME — Tối ưu Lịch Lâm sàng", page_icon="⏱️")
+_APP_DIR = os.path.dirname(os.path.abspath(__file__))
+_LOGO_ICO_PATH = os.path.join(_APP_DIR, "logoreTIME.ico")
+_STATIC_ICON_192 = os.path.join(_APP_DIR, "static", "icon-192.png")
 
-components.html("""
+def _load_app_logo_assets():
+    page_icon = "⏱️"
+    data_uri = ""
+    if _PILImage is not None and os.path.exists(_LOGO_ICO_PATH):
+        try:
+            ico_img = _PILImage.open(_LOGO_ICO_PATH).convert("RGBA")
+            page_icon = ico_img
+            buf = io.BytesIO()
+            ico_img.resize((96, 96), _PILImage.Resampling.LANCZOS).save(buf, format="PNG")
+            data_uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        except Exception:
+            pass
+    return page_icon, data_uri
+
+_PAGE_ICON, _LOGO_DATA_URI = _load_app_logo_assets()
+st.set_page_config(layout="wide", page_title="reTIME — Tối ưu Lịch Lâm sàng", page_icon=_PAGE_ICON)
+
+try:
+    if os.path.exists(_STATIC_ICON_192):
+        st.logo(_STATIC_ICON_192, icon_image=_STATIC_ICON_192)
+    elif os.path.exists(_LOGO_ICO_PATH):
+        st.logo(_LOGO_ICO_PATH)
+except Exception:
+    pass
+
+_PWA_LOGO_JS = json.dumps(_LOGO_DATA_URI)
+components.html(f"""
 <script>
-if (!window.parent.document.getElementById('enter-to-tab-script')) {
-    const script = window.parent.document.createElement('script');
-    script.id = 'enter-to-tab-script';
-    script.innerHTML = `
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Enter') {
-                const active = document.activeElement;
-                if (active && active.tagName === 'BUTTON') return;
-                if (active && active.tagName === 'INPUT' && active.getAttribute('role') !== 'combobox') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const elements = Array.from(document.querySelectorAll('input:not([disabled]), div[data-baseweb="select"] input, button:not([disabled])'));
-                    const index = elements.indexOf(active);
-                    if (index > -1 && index < elements.length - 1) {
-                        elements[index + 1].focus();
-                    }
-                }
-            }
-        }, true);
-    `;
-    window.parent.document.head.appendChild(script);
-}
+(function() {{
+    const pWin = window.parent;
+    const pDoc = pWin.document;
+    const logoDataUri = {_PWA_LOGO_JS};
+
+    // 1. Inject favicon, Apple Touch Icon & PWA manifest from logoreTIME.ico
+    function upsertLink(id, rel, href, extraAttrs) {{
+        let el = pDoc.getElementById(id);
+        if (!el) {{
+            el = pDoc.createElement('link');
+            el.id = id;
+            pDoc.head.appendChild(el);
+        }}
+        el.rel = rel;
+        el.href = href;
+        if (extraAttrs) {{
+            Object.entries(extraAttrs).forEach(([k, v]) => el.setAttribute(k, v));
+        }}
+    }}
+    function upsertMeta(id, name, content) {{
+        let el = pDoc.getElementById(id);
+        if (!el) {{
+            el = pDoc.createElement('meta');
+            el.id = id;
+            el.name = name;
+            pDoc.head.appendChild(el);
+        }}
+        el.content = content;
+    }}
+
+    upsertLink('retime-pwa-manifest', 'manifest', '/app/static/manifest.json');
+    upsertLink('retime-favicon', 'icon', '/app/static/favicon.png', {{ type: 'image/png', sizes: '48x48' }});
+    upsertLink('retime-shortcut-icon', 'shortcut icon', '/app/static/favicon.png');
+    upsertLink('retime-apple-icon', 'apple-touch-icon', '/app/static/apple-touch-icon.png', {{ sizes: '180x180' }});
+    upsertMeta('retime-meta-capable', 'apple-mobile-web-app-capable', 'yes');
+    upsertMeta('retime-meta-mob-capable', 'mobile-web-app-capable', 'yes');
+    upsertMeta('retime-meta-title', 'apple-mobile-web-app-title', 'reTIME');
+    upsertMeta('retime-meta-status', 'apple-mobile-web-app-status-bar-style', 'default');
+    upsertMeta('retime-meta-theme', 'theme-color', '#0284C7');
+
+    // 2. Enter-to-Tab keyboard navigation
+    if (!pDoc.getElementById('enter-to-tab-script')) {{
+        const script = pDoc.createElement('script');
+        script.id = 'enter-to-tab-script';
+        script.innerHTML = `
+            document.addEventListener('keydown', function(e) {{
+                if (e.key === 'Enter') {{
+                    const active = document.activeElement;
+                    if (active && active.tagName === 'BUTTON') return;
+                    if (active && active.tagName === 'INPUT' && active.getAttribute('role') !== 'combobox') {{
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const elements = Array.from(document.querySelectorAll('input:not([disabled]), div[data-baseweb="select"] input, button:not([disabled])'));
+                        const index = elements.indexOf(active);
+                        if (index > -1 && index < elements.length - 1) {{
+                            elements[index + 1].focus();
+                        }}
+                    }}
+                }}
+            }}, true);
+        `;
+        pDoc.head.appendChild(script);
+    }}
+
+    // 3. PWA Install detection, prompt & instructions modal
+    pWin.__retimeIsStandalone = function() {{
+        return (
+            (pWin.matchMedia && (
+                pWin.matchMedia('(display-mode: standalone)').matches ||
+                pWin.matchMedia('(display-mode: fullscreen)').matches ||
+                pWin.matchMedia('(display-mode: minimal-ui)').matches
+            )) ||
+            pWin.navigator.standalone === true ||
+            (pDoc.referrer && pDoc.referrer.startsWith('android-app://')) ||
+            pWin.__retimeAppInstalled === true
+        );
+    }};
+
+    pWin.__retimeShowInstallModal = function() {{
+        const existing = pDoc.getElementById('retime-pwa-modal-overlay');
+        if (existing) existing.remove();
+
+        const ua = (pWin.navigator.userAgent || '').toLowerCase();
+        const isIOS = /iphone|ipad|ipod/.test(ua) || (pWin.navigator.platform === 'MacIntel' && pWin.navigator.maxTouchPoints > 1);
+        const isAndroid = /android/.test(ua);
+
+        let stepsHtml = '';
+        if (isIOS) {{
+            stepsHtml = `
+                <ol style="margin:10px 0 0 18px;padding:0;line-height:1.7;color:#334155;font-size:0.92rem;">
+                    <li>Bấm biểu tượng <b>Chia sẻ (Share ⬆️)</b> ở thanh dưới cùng trình duyệt Safari.</li>
+                    <li>Cuộn xuống và chọn <b>"Thêm vào MH chính" (Add to Home Screen)</b>.</li>
+                    <li>Bấm <b>"Thêm" (Add)</b> ở góc trên bên phải. Sau đó mở <b>reTIME</b> trực tiếp từ màn hình chính!</li>
+                </ol>`;
+        }} else if (isAndroid) {{
+            stepsHtml = `
+                <ol style="margin:10px 0 0 18px;padding:0;line-height:1.7;color:#334155;font-size:0.92rem;">
+                    <li>Bấm biểu tượng menu <b>⋮</b> ở góc trên bên phải trình duyệt Chrome/Edge.</li>
+                    <li>Chọn <b>"Cài đặt ứng dụng"</b> hoặc <b>"Thêm vào màn hình chính"</b>.</li>
+                    <li>Bấm <b>"Cài đặt"</b> để tạo biểu tượng <b>reTIME</b> trên màn hình điện thoại.</li>
+                </ol>`;
+        }} else {{
+            stepsHtml = `
+                <ol style="margin:10px 0 0 18px;padding:0;line-height:1.7;color:#334155;font-size:0.92rem;">
+                    <li>Bấm biểu tượng <b>Cài đặt (⊕ / màn hình có mũi tên)</b> ở phía bên phải thanh địa chỉ Chrome/Edge.</li>
+                    <li>Hoặc bấm menu <b>⋮</b> → <b>Truyền, lưu và chia sẻ</b> → <b>Cài đặt trang dưới dạng ứng dụng</b>.</li>
+                    <li>Bấm <b>"Cài đặt"</b> để mở <b>reTIME</b> như ứng dụng độc lập trên máy tính.</li>
+                </ol>`;
+        }}
+
+        const iconHtml = logoDataUri
+            ? `<img src="${{logoDataUri}}" alt="reTIME" style="width:44px;height:44px;border-radius:10px;object-fit:contain;box-shadow:0 2px 8px rgba(2,132,199,0.2);">`
+            : '';
+
+        const overlay = pDoc.createElement('div');
+        overlay.id = 'retime-pwa-modal-overlay';
+        overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.52);z-index:999999;display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(2px);';
+        overlay.innerHTML = `
+            <div style="background:#FFFFFF;border-radius:16px;max-width:440px;width:100%;padding:22px 24px;box-shadow:0 20px 50px rgba(15,23,42,0.25);border:1px solid #BAE6FD;font-family:'Be Vietnam Pro',sans-serif;">
+                <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+                    ${{iconHtml}}
+                    <div>
+                        <div style="font-size:1.08rem;font-weight:800;color:#0F172A;">Cài đặt ứng dụng reTIME</div>
+                        <div style="font-size:0.82rem;color:#64748B;">Thêm biểu tượng ra màn hình chính để mở nhanh</div>
+                    </div>
+                </div>
+                ${{stepsHtml}}
+                <div style="margin-top:16px;display:flex;justify-content:flex-end;">
+                    <button id="retime-pwa-modal-close" style="background:#0284C7;color:#FFFFFF;border:none;border-radius:10px;padding:8px 18px;font-weight:700;font-size:0.88rem;cursor:pointer;">Đã hiểu</button>
+                </div>
+            </div>
+        `;
+        overlay.addEventListener('click', function(ev) {{
+            if (ev.target === overlay) overlay.remove();
+        }});
+        pDoc.body.appendChild(overlay);
+        const closeBtn = pDoc.getElementById('retime-pwa-modal-close');
+        if (closeBtn) closeBtn.addEventListener('click', () => overlay.remove());
+    }};
+
+    pWin.__retimeTriggerInstall = async function() {{
+        const promptEvt = pWin.__retimeDeferredPrompt;
+        if (promptEvt) {{
+            try {{
+                promptEvt.prompt();
+                const choice = await promptEvt.userChoice;
+                if (choice && choice.outcome === 'accepted') {{
+                    pWin.__retimeAppInstalled = true;
+                    pWin.__retimeDeferredPrompt = null;
+                    pWin.__retimeSyncInstallBtn();
+                }}
+                return;
+            }} catch (err) {{}}
+        }}
+        pWin.__retimeShowInstallModal();
+    }};
+
+    pWin.__retimeSyncInstallBtn = function() {{
+        const btn = pDoc.getElementById('retime-install-btn');
+        if (!btn) return;
+        if (pWin.__retimeIsStandalone()) {{
+            btn.style.display = 'none';
+        }} else {{
+            btn.style.display = 'inline-flex';
+            if (!btn.dataset.retimeBound) {{
+                btn.dataset.retimeBound = '1';
+                btn.addEventListener('click', function(ev) {{
+                    ev.preventDefault();
+                    pWin.__retimeTriggerInstall();
+                }});
+            }}
+        }}
+    }};
+
+    if (!pWin.__retimePwaInit) {{
+        pWin.__retimePwaInit = true;
+        pWin.addEventListener('beforeinstallprompt', function(e) {{
+            e.preventDefault();
+            pWin.__retimeDeferredPrompt = e;
+            pWin.__retimeSyncInstallBtn();
+        }});
+        pWin.addEventListener('appinstalled', function() {{
+            pWin.__retimeAppInstalled = true;
+            pWin.__retimeDeferredPrompt = null;
+            pWin.__retimeSyncInstallBtn();
+        }});
+        if (pWin.matchMedia) {{
+            const mq = pWin.matchMedia('(display-mode: standalone)');
+            if (mq.addEventListener) mq.addEventListener('change', pWin.__retimeSyncInstallBtn);
+        }}
+        const obs = new MutationObserver(function() {{
+            pWin.__retimeSyncInstallBtn();
+        }});
+        obs.observe(pDoc.body, {{ childList: true, subtree: true }});
+    }}
+
+    pWin.__retimeSyncInstallBtn();
+}})();
 </script>
 """, height=0, width=0)
 
@@ -131,6 +340,78 @@ st.markdown("""
     .pill-offline { background: #FFFBEB; color: #92400E; border-color: #FDE68A; }
     .pill-admin { background: #EEF2FF; color: #3730A3; border-color: #C7D2FE; }
     .pill-staff { background: #F1F5F9; color: #334155; border-color: #CBD5E1; }
+
+    /* Hero Logo & Install App Button */
+    .retime-hero-left {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+    .retime-hero-logo {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        object-fit: contain;
+        flex-shrink: 0;
+        background: #FFFFFF;
+        padding: 3px;
+        border: 1px solid #BAE6FD;
+        box-shadow: 0 3px 10px rgba(2, 132, 199, 0.14);
+    }
+    .retime-install-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 14px;
+        border-radius: 999px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: #FFFFFF !important;
+        background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%);
+        border: 1px solid #0369A1;
+        box-shadow: 0 2px 8px rgba(2, 132, 199, 0.28);
+        cursor: pointer;
+        text-decoration: none !important;
+        transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+    }
+    .retime-install-btn:hover {
+        transform: translateY(-1px);
+        background: linear-gradient(135deg, #0369A1 0%, #075985 100%);
+        box-shadow: 0 4px 12px rgba(2, 132, 199, 0.36);
+    }
+    @media all and (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
+        #retime-install-btn {
+            display: none !important;
+        }
+    }
+    .sidebar-brand-box {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        margin-bottom: 10px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #FFFFFF 0%, #F0F9FF 100%);
+        border: 1px solid #BAE6FD;
+    }
+    .sidebar-brand-logo {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        object-fit: contain;
+        flex-shrink: 0;
+    }
+    .sidebar-brand-title {
+        font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
+        font-size: 1.15rem;
+        font-weight: 800;
+        line-height: 1.1;
+    }
+    .sidebar-brand-sub {
+        font-size: 0.72rem;
+        color: #64748B;
+        font-weight: 500;
+    }
 
     /* KPI Summary Cards */
     .kpi-grid {
@@ -517,26 +798,41 @@ try:
     USE_GSHEETS = True
 except Exception: USE_GSHEETS = False
 
+def _upsert_gsheet_df(worksheet_name, df):
+    if not USE_GSHEETS:
+        return False, "Google Sheets chưa được cấu hình"
+    try:
+        conn.update(worksheet=worksheet_name, data=df)
+        return True, ""
+    except Exception as e_upd:
+        try:
+            conn.create(worksheet=worksheet_name, data=df)
+            return True, ""
+        except Exception as e_crt:
+            return False, f"update: {e_upd} | create: {e_crt}"
+
 def update_gsheets_safe(worksheet_name, df_day, date_str):
     if not USE_GSHEETS: return
     try:
         try:
             df_all = conn.read(worksheet=worksheet_name, ttl=0)
-            if df_all.empty or 'Date' not in df_all.columns:
+            if df_all is None or df_all.empty or 'Date' not in df_all.columns:
                 df_all = pd.DataFrame(columns=['Date'] + list(df_day.columns))
-        except: df_all = pd.DataFrame(columns=['Date'] + list(df_day.columns))
+        except Exception:
+            df_all = pd.DataFrame(columns=['Date'] + list(df_day.columns))
 
         limit_date_str = (datetime.today().date() - timedelta(days=DATA_RETENTION_DAYS)).strftime("%Y-%m-%d")
-        df_all = df_all[df_all['Date'] >= limit_date_str]
-        df_all = df_all[df_all['Date'] != date_str]
+        df_all = df_all[df_all['Date'].astype(str) >= limit_date_str]
+        df_all = df_all[df_all['Date'].astype(str) != date_str]
 
         df_new = df_day.copy()
         if not df_new.empty:
             df_new['Date'] = date_str
             df_all = pd.concat([df_all, df_new], ignore_index=True)
 
-        conn.update(worksheet=worksheet_name, data=df_all)
-    except: pass
+        _upsert_gsheet_df(worksheet_name, df_all)
+    except Exception:
+        pass
 
 def get_data_from_db(worksheet_name, target_date_str):
     if not USE_GSHEETS: return None
@@ -667,15 +963,16 @@ def _load_admin_config_from_gsheets():
     return None
 
 def _save_admin_config_to_gsheets(cfg):
-    if not USE_GSHEETS: return
+    if not USE_GSHEETS:
+        return False, "Chế độ Offline (chưa kết nối Google Sheets)"
     try:
         df_cfg = pd.DataFrame([{
             'Updated_At': cfg.get('updated_at', ''),
             'Config_JSON': json.dumps(cfg, ensure_ascii=False)
         }])
-        conn.update(worksheet="CauHinhAdmin", data=df_cfg)
-    except Exception:
-        pass
+        return _upsert_gsheet_df("CauHinhAdmin", df_cfg)
+    except Exception as e:
+        return False, str(e)
 
 def load_admin_config():
     current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -693,9 +990,9 @@ def load_admin_config():
     if local_raw and cloud_raw:
         t_loc = clean_str(local_raw.get("updated_at", ""))
         t_cld = clean_str(cloud_raw.get("updated_at", ""))
-        chosen_raw = cloud_raw if (t_cld and t_cld > t_loc) else local_raw
+        chosen_raw = cloud_raw if (t_cld and (not t_loc or t_cld >= t_loc)) else local_raw
     else:
-        chosen_raw = local_raw or cloud_raw
+        chosen_raw = cloud_raw or local_raw
     if chosen_raw:
         parsed = _parse_raw_admin_config(chosen_raw, default_cfg)
         try:
@@ -703,12 +1000,19 @@ def load_admin_config():
                 json.dump(parsed, f, ensure_ascii=False, indent=2)
         except Exception:
             pass
+        if USE_GSHEETS and cloud_raw is None:
+            if not parsed.get("updated_at"):
+                parsed["updated_at"] = datetime.now().isoformat(timespec="seconds")
+            _save_admin_config_to_gsheets(parsed)
         return parsed
     try:
         with open(cfg_path, 'w', encoding='utf-8') as f:
             json.dump(default_cfg, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
+    if USE_GSHEETS:
+        default_cfg["updated_at"] = datetime.now().isoformat(timespec="seconds")
+        _save_admin_config_to_gsheets(default_cfg)
     return default_cfg
 
 def save_admin_config(cfg, sync_excel=True):
@@ -717,9 +1021,14 @@ def save_admin_config(cfg, sync_excel=True):
     df_ts = normalize_thongso_df(pd.DataFrame(cfg.get("thong_so", [])))
     cfg["thong_so"] = df_ts.to_dict('records')
     cfg["updated_at"] = datetime.now().isoformat(timespec="seconds")
-    with open(cfg_path, 'w', encoding='utf-8') as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
-    _save_admin_config_to_gsheets(cfg)
+    try:
+        with open(cfg_path, 'w', encoding='utf-8') as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+    cloud_ok, cloud_err = _save_admin_config_to_gsheets(cfg)
+    st.session_state.admin_cloud_ok = cloud_ok
+    st.session_state.admin_cloud_err = cloud_err
     excel_err = None
     if sync_excel:
         xlsx_path = os.path.join(current_dir, 'data.xlsx')
@@ -950,16 +1259,21 @@ def attempt_admin_login(user_inp, pass_inp):
 # ==========================================
 sync_pill = "<span class='status-pill pill-online'>🟢 Google Sheets Online</span>" if USE_GSHEETS else "<span class='status-pill pill-offline'>🟡 Lưu nội bộ (Offline)</span>"
 role_pill = "<span class='status-pill pill-admin'>🛡️ Admin đã đăng nhập</span>" if st.session_state.is_admin else "<span class='status-pill pill-staff'>👤 Chế độ Vận hành</span>"
+hero_logo_html = f"<img src='{_LOGO_DATA_URI}' alt='reTIME' class='retime-hero-logo'>" if _LOGO_DATA_URI else ""
 
 st.markdown(f"""
 <div class='retime-hero'>
-    <div>
-        <h1 class='retime-brand'>
-            <span style='color:#E11D48;'>re</span><span style='color:#0284C7;'>TIME</span>
-            <span style='color:#0F172A;'> — Tối ưu Lịch Điều trị YHCT</span>
-        </h1>
+    <div class='retime-hero-left'>
+        {hero_logo_html}
+        <div>
+            <h1 class='retime-brand'>
+                <span style='color:#E11D48;'>re</span><span style='color:#0284C7;'>TIME</span>
+                <span style='color:#0F172A;'> — Tối ưu Lịch Điều trị YHCT</span>
+            </h1>
+        </div>
     </div>
     <div class='hero-badges'>
+        <button id='retime-install-btn' type='button' class='retime-install-btn' title='Cài đặt reTIME thành ứng dụng trên điện thoại / máy tính'>📲 Cài đặt app</button>
         {sync_pill}
         {role_pill}
     </div>
@@ -968,6 +1282,16 @@ st.markdown(f"""
 
 # Sidebar đăng nhập Admin & Xem nhanh quy tắc
 with st.sidebar:
+    if _LOGO_DATA_URI:
+        st.markdown(f"""
+        <div class='sidebar-brand-box'>
+            <img src='{_LOGO_DATA_URI}' alt='reTIME' class='sidebar-brand-logo'>
+            <div>
+                <div class='sidebar-brand-title'><span style='color:#E11D48;'>re</span><span style='color:#0284C7;'>TIME</span></div>
+                <div class='sidebar-brand-sub'>Tối ưu Lịch Lâm sàng</div>
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
     st.markdown("### 🔐 Quản trị viên")
     if st.session_state.is_admin:
         st.success(f"Đang đăng nhập: **{admin_cfg['admin_user']}**")
@@ -1180,7 +1504,15 @@ st.markdown(f"""
 # BẢNG ĐIỀU KHIỂN ADMIN (KHI ĐÃ ĐĂNG NHẬP)
 # ==========================================
 if 'admin_save_msg' in st.session_state:
-    st.success(st.session_state.pop('admin_save_msg'))
+    _save_msg = st.session_state.pop('admin_save_msg')
+    _c_ok = st.session_state.pop('admin_cloud_ok', None)
+    _c_err = st.session_state.pop('admin_cloud_err', "")
+    if USE_GSHEETS and _c_ok is True:
+        st.success(f"{_save_msg} ☁️ Đã đồng bộ lên Google Sheets (không bị mất khi khởi động lại).")
+    elif USE_GSHEETS and _c_ok is False:
+        st.warning(f"{_save_msg} ⚠️ Chưa đồng bộ được lên Google Sheets: {_c_err}")
+    else:
+        st.success(_save_msg)
 
 if st.session_state.is_admin:
     with st.container(border=True, key="sec_block_admin"):
@@ -2681,8 +3013,9 @@ with st.container(border=True, key="sec_block_05"):
                 save_may_data_db(st.session_state.may_data, date_str)
                 st.rerun()
 
-st.markdown("""
+_footer_logo_html = f"<img src='{_LOGO_DATA_URI}' alt='reTIME' style='width:20px;height:20px;vertical-align:middle;margin-right:8px;border-radius:4px;'>" if _LOGO_DATA_URI else ""
+st.markdown(f"""
 <div class='retime-footer'>
-    XÂY DỰNG BỞI <span style='color: #0284C7;'>BS. MAI HUỲNH NGỌC TÂN</span> — <span style='color: #7C3AED;'>BS. LÊ UYÊN PHƯƠNG VY</span>
+    {_footer_logo_html}XÂY DỰNG BỞI <span style='color: #0284C7;'>BS. MAI HUỲNH NGỌC TÂN</span> — <span style='color: #7C3AED;'>BS. LÊ UYÊN PHƯƠNG VY</span>
 </div>
 """, unsafe_allow_html=True)
