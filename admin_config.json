@@ -1,0 +1,206 @@
+{
+  "admin_user": "admin",
+  "admin_password_hash": "67423eedab4eeb5fc934104c144beb95b4f87f70ae33d03d23b294060c8bb19b",
+  "is_default_pw": false,
+  "updated_at": "2026-12-02T11:09:37",
+  "rules": {
+    "tg_kham_phut": 5,
+    "tg_cho_sau_kham_phut": 6,
+    "tg_nghi_giua_2_bn_phut": 2,
+    "lunch_start": "11:00",
+    "lunch_end": "13:00",
+    "ca_sang_start": "07:10",
+    "ca_sang_end": "11:00",
+    "ca_chieu_start": "13:00",
+    "ca_chieu_end": "17:00",
+    "ca_ngay_start": "07:10",
+    "ca_ngay_end": "17:00",
+    "default_ot": "11:00-12:00, 17:00-18:00"
+  },
+  "machine_defaults": {
+    "Máy điện xung": 4,
+    "Máy từ trường": 2,
+    "Máy xoa bóp": 4,
+    "Máy kéo dãn": 1,
+    "Máy kéo": 1,
+    "Máy siêu âm": 2,
+    "Máy Laser": 1,
+    "Máy xung kích": 1,
+    "Máy hồng ngoại": 3,
+    "Máy Laser NM": 2,
+    "Máy Parafin": 2,
+    "Máy sóng ngắn": 1
+  },
+  "thong_so": [
+    {
+      "Ma_Thu_Thuat": "TT01",
+      "Ten_Thu_Thuat": "Điều trị bằng các dòng điện xung",
+      "Thoi_Gian_Thao_Tac_Phut": 2,
+      "Thoi_Gian_Cho_Phut": 13,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Máy điện xung",
+      "Ghi_Chu": "Máy điện xung",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT02",
+      "Ten_Thu_Thuat": "Điều trị bằng từ trường",
+      "Thoi_Gian_Thao_Tac_Phut": 2,
+      "Thoi_Gian_Cho_Phut": 13,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Máy từ trường",
+      "Ghi_Chu": "Máy từ trường",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT03",
+      "Ten_Thu_Thuat": "Kỹ thuật xoa bóp bằng máy",
+      "Thoi_Gian_Thao_Tac_Phut": 2,
+      "Thoi_Gian_Cho_Phut": 18,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Máy xoa bóp",
+      "Ghi_Chu": "Máy xoa bóp",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT04",
+      "Ten_Thu_Thuat": "Kéo nắn cột sống thắt lưng",
+      "Thoi_Gian_Thao_Tac_Phut": 2,
+      "Thoi_Gian_Cho_Phut": 13,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Máy kéo dãn",
+      "Ghi_Chu": "Máy kéo",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT17",
+      "Ten_Thu_Thuat": "Kéo nắn cột sống cổ",
+      "Thoi_Gian_Thao_Tac_Phut": 2,
+      "Thoi_Gian_Cho_Phut": 13,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Máy kéo dãn",
+      "Ghi_Chu": "Máy kéo",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT05",
+      "Ten_Thu_Thuat": "Điều trị bằng siêu âm",
+      "Thoi_Gian_Thao_Tac_Phut": 15,
+      "Thoi_Gian_Cho_Phut": 0,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Máy siêu âm",
+      "Ghi_Chu": "Máy siêu âm",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT06",
+      "Ten_Thu_Thuat": "Điều trị bằng laser công suất thấp",
+      "Thoi_Gian_Thao_Tac_Phut": 6,
+      "Thoi_Gian_Cho_Phut": 0,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Máy Laser",
+      "Ghi_Chu": "Máy laser",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT07",
+      "Ten_Thu_Thuat": "Xung kích",
+      "Thoi_Gian_Thao_Tac_Phut": 2,
+      "Thoi_Gian_Cho_Phut": 0,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Máy xung kích",
+      "Ghi_Chu": "Máy xung kích",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT08",
+      "Ten_Thu_Thuat": "Kỹ thuật xoa bóp vùng",
+      "Thoi_Gian_Thao_Tac_Phut": 15,
+      "Thoi_Gian_Cho_Phut": 0,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Không",
+      "Ghi_Chu": "Không dùng máy",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT09",
+      "Ten_Thu_Thuat": "Kỹ thuật xoa bóp toàn thân",
+      "Thoi_Gian_Thao_Tac_Phut": 30,
+      "Thoi_Gian_Cho_Phut": 0,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Không",
+      "Ghi_Chu": "Không dùng máy",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT10",
+      "Ten_Thu_Thuat": "Điện châm [Kim ngắn]",
+      "Thoi_Gian_Thao_Tac_Phut": 5,
+      "Thoi_Gian_Cho_Phut": 25,
+      "Nguoi_Phu_Trach": "BS",
+      "Yeu_Cau_May_Moc": "Không",
+      "Ghi_Chu": "Không dùng máy",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT11",
+      "Ten_Thu_Thuat": "Thuỷ châm",
+      "Thoi_Gian_Thao_Tac_Phut": 10,
+      "Thoi_Gian_Cho_Phut": 20,
+      "Nguoi_Phu_Trach": "BS",
+      "Yeu_Cau_May_Moc": "Không",
+      "Ghi_Chu": "Xếp sau các thủ thuật khác",
+      "Xep_Cuoi": true
+    },
+    {
+      "Ma_Thu_Thuat": "TT12",
+      "Ten_Thu_Thuat": "Điều trị bằng hồng ngoại",
+      "Thoi_Gian_Thao_Tac_Phut": 5,
+      "Thoi_Gian_Cho_Phut": 10,
+      "Nguoi_Phu_Trach": "BS",
+      "Yeu_Cau_May_Moc": "Máy hồng ngoại",
+      "Ghi_Chu": "Máy hồng ngoại",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT13",
+      "Ten_Thu_Thuat": "Điều trị bằng laser công suất thấp nội mạch",
+      "Thoi_Gian_Thao_Tac_Phut": 5,
+      "Thoi_Gian_Cho_Phut": 25,
+      "Nguoi_Phu_Trach": "BS",
+      "Yeu_Cau_May_Moc": "Máy Laser NM",
+      "Ghi_Chu": "Máy Laser NM",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT14",
+      "Ten_Thu_Thuat": "Bấm huyệt",
+      "Thoi_Gian_Thao_Tac_Phut": 30,
+      "Thoi_Gian_Cho_Phut": 0,
+      "Nguoi_Phu_Trach": "BS",
+      "Yeu_Cau_May_Moc": "Không",
+      "Ghi_Chu": "Không dùng máy",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT15",
+      "Ten_Thu_Thuat": "Parafin",
+      "Thoi_Gian_Thao_Tac_Phut": 5,
+      "Thoi_Gian_Cho_Phut": 15,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Máy Parafin",
+      "Ghi_Chu": "Máy Parafin",
+      "Xep_Cuoi": false
+    },
+    {
+      "Ma_Thu_Thuat": "TT16",
+      "Ten_Thu_Thuat": "Sóng ngắn",
+      "Thoi_Gian_Thao_Tac_Phut": 5,
+      "Thoi_Gian_Cho_Phut": 10,
+      "Nguoi_Phu_Trach": "KTV",
+      "Yeu_Cau_May_Moc": "Máy sóng ngắn",
+      "Ghi_Chu": "Máy sóng ngắn",
+      "Xep_Cuoi": false
+    }
+  ]
+}
