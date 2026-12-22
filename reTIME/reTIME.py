@@ -1056,6 +1056,7 @@ def dang_xuat():
         except Exception: pass
     st.session_state.nguoi_dung, st.session_state.is_admin = None, False
     st.session_state.cookie = ""
+    st.session_state.da_thu_ma = True      # vừa đăng xuất thì không tự vào lại
     for k in ('nhap_chinh', 'ma_phien'): st.session_state.pop(k, None)
 
 def dat_cookie():
@@ -1463,17 +1464,32 @@ def save_may_data_db(df, date_str):
 # CỔNG ĐĂNG NHẬP: CHƯA ĐĂNG NHẬP THÌ DỪNG TẠI ĐÂY
 # ==========================================
 st.session_state.setdefault('nguoi_dung', None)
-if not st.session_state.nguoi_dung and not st.session_state.get('da_xem_cookie'):
-    st.session_state.da_xem_cookie = True
+def khoi_phuc_phien(ma):
+    """Mở lại phiên từ mã trong cookie; mỗi phiên trình duyệt chỉ thử một lần."""
+    st.session_state.da_thu_ma = True
     try:
-        _ma = st.context.cookies.get('retime_phien') if KHO else None
-        _p = KHO.doc_phien(ma_bam(_ma)) if _ma else None
-        if _p:
-            _u, _la_ad = tim_tk(doc_tai_khoan(moi_nhat=True), _p[0])
-            if _u and not _u.get('khoa') and _u.get('phien') == _p[1]:
-                vao_phien(_p[0], _u, _la_ad)
-                st.session_state.ma_phien = _ma
-    except Exception as _e: print("Không khôi phục được phiên:", type(_e).__name__)
+        p = KHO.doc_phien(ma_bam(ma))
+        u, admin = tim_tk(doc_tai_khoan(moi_nhat=True), p[0]) if p else (None, False)
+        if u and not u.get('khoa') and u.get('phien') == p[1]:
+            vao_phien(p[0], u, admin)
+            st.session_state.ma_phien = ma
+            return True
+    except Exception as e: print("Không khôi phục được phiên:", type(e).__name__)
+    return False
+
+if KHO and not st.session_state.nguoi_dung and not st.session_state.get('da_thu_ma'):
+    try: _ma = st.context.cookies.get('retime_phien')
+    except Exception: _ma = None
+    if _ma: khoi_phuc_phien(_ma)
+
+def hoi_ma_phien():
+    """Streamlit Cloud không chuyển cookie của app tới máy chủ, nên nhờ trình duyệt đọc rồi gửi vào."""
+    doc = st.components.v2.component("retime_doc_phien", js="""export default function({ setTriggerValue }) {
+        const m = document.cookie.match(/(?:^|; )retime_phien=([^;]+)/);
+        if (m) setTriggerValue('ma', m[1]);
+    }""")
+    ma = doc(key="doc_phien", on_ma_change=lambda: None).ma
+    if ma and khoi_phuc_phien(str(ma)): st.rerun()
 
 # Tài khoản bị khóa, xóa hoặc đặt lại mật khẩu thì phiên đang mở phải thoát
 _tk_ht = {}
@@ -1531,6 +1547,7 @@ if not st.session_state.nguoi_dung:
                 _loi = dang_nhap(_u_nhap, _p_nhap)
                 if _loi: _cho_loi.error(_loi)
                 else: st.rerun()
+    if KHO and not st.session_state.get('da_thu_ma'): hoi_ma_phien()
     dung_o_cong()
 
 if _tk_ht.get('mac_dinh'):
