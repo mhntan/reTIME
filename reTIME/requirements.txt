@@ -1,7 +1,9 @@
-streamlit
+streamlit==1.59.0
 pandas
 plotly
 openpyxl
 st-gsheets-connection
 Pillow
 google-genai
+sqlalchemy
+psycopg[binary]

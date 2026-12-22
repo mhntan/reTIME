@@ -111,6 +111,7 @@ components.html(f"""
                 if (e.key === 'Enter') {{
                     const active = document.activeElement;
                     if (active && active.tagName === 'BUTTON') return;
+                    if (active && active.getAttribute('autocomplete') === 'current-password') return;
                     if (active && active.tagName === 'INPUT' && active.getAttribute('role') !== 'combobox') {{
                         e.preventDefault();
                         e.stopPropagation();
@@ -576,6 +577,7 @@ st.markdown("""
 
     div.st-key-sec_block_edit[data-testid="stVerticalBlock"] { border-top: 4px solid #DB2777 !important; }
     div.st-key-sec_block_06[data-testid="stVerticalBlock"] { border-top: 4px solid #475569 !important; }
+    div.st-key-sec_block_07[data-testid="stVerticalBlock"] { border-top: 4px solid #0D9488 !important; }
     button[kind="primary"]:disabled, button[kind="secondary"]:disabled { opacity: 0.45 !important; cursor: not-allowed !important; }
 
     /* Prominent Date Input */
@@ -628,6 +630,7 @@ st.markdown("""
 ADMIN_CONFIG_FILE = "admin_config.json"
 TAI_KHOAN_FILE = "tai_khoan.json"
 NHAT_KY_FILE = "nhat_ky.jsonl"
+THANG_GIU_THONG_KE = 24     # số liệu thống kê không có tên BN nên giữ lâu hơn
 DATA_RETENTION_DAYS = 30  # số ngày giữ dữ liệu; giảm số này sẽ xóa vĩnh viễn dữ liệu cũ hơn ở lần mở app kế tiếp
 GIO_VN = timezone(timedelta(hours=7))
 WEEKDAY_VN = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"]
@@ -709,9 +712,6 @@ LEGACY_TT_ALIASES = {
     'parafin': 'Parafin',
     'songngan': 'Sóng ngắn',
 }
-
-def hash_password(pw: str) -> str:
-    return hashlib.sha256(str(pw).encode('utf-8')).hexdigest()
 
 def now_vn():
     """Giờ Việt Nam, kể cả khi app chạy trên máy chủ đặt múi giờ khác."""
@@ -819,85 +819,290 @@ def section_header(num_str, title, tag="", color="#0284C7", accent="blue"):
     """, unsafe_allow_html=True)
 
 # ==========================================
-# KẾT NỐI GOOGLE SHEETS & LƯU TRỮ DỮ LIỆU
+# KHO DỮ LIỆU: NEON (POSTGRES), FILE TRÊN MÁY CHỦ LÀ BẢN ĐỆM
 # ==========================================
-USE_GSHEETS = False
-try:
+def bi_mat(*duong):
+    try:
+        d = st.secrets
+        for k in duong: d = d[k]
+        return clean_str(d)
+    except Exception: return ""
+
+NEON_URL = bi_mat("connections", "neon", "url")
+CO_SHEET = bool(bi_mat("connections", "gsheets", "spreadsheet"))      # chỉ còn dùng để chép dữ liệu cũ và sao lưu hằng ngày
+LOAI_NGAY = ('ns', 'may', 'bn', 'sched')
+DUOI_FILE = {'ns': 'csv', 'may': 'csv', 'bn': 'json', 'sched': 'json', 'tk': 'json'}
+
+def han_luu(so_ngay=DATA_RETENTION_DAYS):
+    return (now_vn().date() - timedelta(days=so_ngay)).strftime("%Y-%m-%d")
+
+def doc_json_file(path, mac_dinh=None):
+    try:
+        with open(path, 'r', encoding='utf-8') as f: return json.load(f)
+    except (OSError, ValueError): return mac_dinh
+
+def mo_sheet():
     from streamlit_gsheets import GSheetsConnection
-    # st.connection vẫn chạy khi chưa cấu hình, chỉ hỏng lúc đọc: phải tự kiểm tra địa chỉ trang tính
-    if st.secrets["connections"]["gsheets"]["spreadsheet"]:
-        conn = st.connection("gsheets", type=GSheetsConnection)
-        USE_GSHEETS = True
-except Exception: USE_GSHEETS = False
+    return st.connection("gsheets", type=GSheetsConnection)
 
-def _upsert_gsheet_df(worksheet_name, df):
-    if not USE_GSHEETS:
-        return False, "Google Sheets chưa được cấu hình"
+def doc_sheet(ten):
+    """(trạng thái, df): 'ok', 'trong' (chưa có trang tính), 'loi' (đọc hỏng, không được coi là trống)."""
     try:
-        conn.update(worksheet=worksheet_name, data=df)
-        return True, ""
-    except Exception as e_upd:
-        try:
-            conn.create(worksheet=worksheet_name, data=df)
-            return True, ""
-        except Exception as e_crt:
-            return False, f"update: {e_upd} | create: {e_crt}"
-
-def doc_sheet(worksheet_name, ttl=0):
-    """Trả về (trạng thái, df): 'ok', 'trong' (chưa có trang tính), 'loi' (đọc hỏng), 'tat' (offline).
-
-    Phải phân biệt 'trong' với 'loi': nếu coi lỗi mạng là trang trống rồi ghi đè thì mất hết dữ liệu cũ.
-    """
-    if not USE_GSHEETS: return 'tat', None
-    try:
-        df = conn.read(worksheet=worksheet_name, ttl=ttl)
+        df = mo_sheet().read(worksheet=ten, ttl=0)
         return ('trong', None) if df is None or df.empty else ('ok', df)
     except Exception as e:
         return ('trong' if type(e).__name__ == 'WorksheetNotFound' else 'loi'), None
 
-def update_gsheets_safe(worksheet_name, df_day, date_str):
-    if not USE_GSHEETS: return
-    tt, df_all = doc_sheet(worksheet_name)
-    if tt == 'loi': tt, df_all = doc_sheet(worksheet_name)
-    if tt == 'loi':
-        st.session_state.loi_dong_bo = worksheet_name
+def tai_khoan_ban_dau(cau_hinh, tk_cu=None):
+    """Bảng tài khoản đầu tiên: giữ tài khoản admin trong cấu hình cũ và các tài khoản người dùng đã có."""
+    c = cau_hinh or {}
+    ma = clean_str(c.get('admin_password_hash'))
+    return {'users': (tk_cu or {}).get('users', {}), 'admin': {
+        'tk': clean_str(c.get('admin_user')) or 'admin', 'ten': 'Quản trị viên', 'phien': secrets.token_hex(4),
+        'mat_khau': "sha256$" + (ma or "240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9"),
+        'mac_dinh': bool(c.get('is_default_pw', True)) if ma else True}}
+
+@st.cache_resource(show_spinner="Đang mở kho dữ liệu...")
+def mo_kho(url):
+    from kho_neon import KhoNeon, chuyen_tu_sheet
+    kho = KhoNeon(url)
+    cu_file = doc_json_file(os.path.join(_APP_DIR, ADMIN_CONFIG_FILE))
+    if CO_SHEET: chuyen_tu_sheet(kho, doc_sheet, han_luu(), lambda cu, tk: tai_khoan_ban_dau(cu or cu_file, tk))
+    elif kho.doc_cau_hinh('tai_khoan') is None:
+        kho.luu_cau_hinh('tai_khoan', tai_khoan_ban_dau(cu_file))
+        kho.luu_cau_hinh('da_chuyen', {})
+    return kho
+
+def dung_app(tieu_de, noi_dung):
+    st.error(f"**{tieu_de}**\n\n{noi_dung}")
+    st.button("🔄 Thử lại")
+    st.stop()
+
+KHO = None
+if NEON_URL:
+    try: KHO = mo_kho(NEON_URL)
+    except Exception as _e:
+        print("Lỗi mở kho Neon:", type(_e).__name__)      # không in chi tiết vì có thể chứa địa chỉ kết nối
+        dung_app("Chưa mở được kho dữ liệu", (f"{_e}. " if isinstance(_e, RuntimeError) else "Không kết nối được máy chủ Neon. ") + "Dữ liệu không bị ảnh hưởng, vui lòng thử lại sau ít phút.")
+elif CO_SHEET:
+    dung_app("App chưa được nối với Neon", "Quản trị viên cần thêm `[connections.neon]` với `url` vào phần Secrets của app.")
+
+@st.cache_resource
+def bo_dem():
+    """Dùng chung giữa mọi phiên: tài khoản, nhật ký, số lần đăng nhập sai, việc chưa đồng bộ được."""
+    return {'tk': None, 'tk_luc': 0.0, 'nk': [], 'nk_luc': 0.0, 'sai': {}, 'cho_luc': 0.0,
+            'cho': {tuple(v) for v in doc_json_file('cho_dong_bo.json', [])}}
+
+def mtime(path):
+    try: return os.path.getmtime(path)
+    except OSError: return 0.0
+
+def file_ngay(loai, ngay):
+    return f"{loai}_{ngay}.{DUOI_FILE[loai]}"
+
+def _day_len(viec):
+    """Đẩy nội dung file đệm lên Neon. viec: ('ngay', loại, ngày) hoặc ('nk',)."""
+    if viec[0] == 'nk':
+        KHO.them_nhat_ky(doc_nk_file())
         return
-    if df_all is None or 'Date' not in df_all.columns:
-        df_all = pd.DataFrame(columns=['Date'] + list(df_day.columns))
-
-    limit_date_str = (now_vn().date() - timedelta(days=DATA_RETENTION_DAYS)).strftime("%Y-%m-%d")
-    df_all = df_all[df_all['Date'].astype(str) >= limit_date_str]
-    df_all = df_all[df_all['Date'].astype(str) != date_str]
-
-    df_new = df_day.copy()
-    if not df_new.empty:
-        df_new['Date'] = date_str
-        df_all = pd.concat([df_all, df_new], ignore_index=True)
-
-    ok, _ = _upsert_gsheet_df(worksheet_name, df_all)
-    if not ok: st.session_state.loi_dong_bo = worksheet_name
-
-def get_data_from_db(worksheet_name, target_date_str):
-    if not USE_GSHEETS: return None
+    _, loai, ngay = viec
     try:
-        df_all = conn.read(worksheet=worksheet_name, ttl=0)
-        if df_all.empty or 'Date' not in df_all.columns: return None
-        df_day = df_all[df_all['Date'] == target_date_str]
-        if df_day.empty: return None
-        return df_day.drop(columns=['Date'])
-    except: return None
+        with open(file_ngay(loai, ngay), 'r', encoding='utf-8', newline='') as f: nd = f.read()
+    except FileNotFoundError:
+        KHO.xoa_ngay(loai, ngay)
+        return
+    KHO.luu_ngay(loai, ngay, nd, len(json.loads(nd)) if loai == 'bn' else 0, ten_nguoi_dung())
 
-def get_fallback_from_db(worksheet_name, target_date):
-    if not USE_GSHEETS: return None
-    target_date_str = target_date.strftime("%Y-%m-%d")
+def dong_bo(viec):
+    if not KHO: return
+    b, cu = bo_dem(), set(bo_dem()['cho'])
     try:
-        df_all = conn.read(worksheet=worksheet_name, ttl=0)
-        if df_all.empty or 'Date' not in df_all.columns: return None
-        df_past = df_all[df_all['Date'] < target_date_str].sort_values(by='Date', ascending=False)
-        if df_past.empty: return None
-        latest_date = df_past.iloc[0]['Date']
-        return df_past[df_past['Date'] == latest_date].drop(columns=['Date'])
-    except: return None
+        _day_len(viec)
+        b['cho'].discard(viec)
+    except Exception as e:
+        print("Chưa đồng bộ được lên Neon:", viec, type(e).__name__)
+        b['cho'].add(viec); b['cho_luc'] = time.time()
+    if b['cho'] != cu: ghi_file('cho_dong_bo.json', json.dumps(sorted(b['cho'])))
+
+def luu_file_ngay(loai, ngay, noi_dung):
+    """Lưu một loại dữ liệu của ngày; noi_dung=None là xóa."""
+    with khoa_ghi():
+        if noi_dung is not None: ghi_file(file_ngay(loai, ngay), noi_dung)
+        elif os.path.exists(file_ngay(loai, ngay)): os.remove(file_ngay(loai, ngay))
+        if loai in LOAI_NGAY: st.session_state.setdefault('moc_file', {})[loai] = mtime(file_ngay(loai, ngay))
+        dong_bo(('ngay', loai, ngay))
+
+def keo_ve(ngay):
+    """Lấy dữ liệu của ngày (hoặc của ngày gần nhất trước đó) từ Neon về file đệm."""
+    if not KHO: return
+    with khoa_ghi():
+        try: ds = KHO.doc_ngay(ngay)
+        except Exception:
+            st.session_state.loi_doc = True
+            return
+        for loai, (ngay_co, nd) in ds.items():
+            if ('ngay', loai, ngay_co) in bo_dem()['cho']: continue      # bản trên máy chủ mới hơn, chưa kịp đẩy lên
+            f_dem = file_ngay(loai, ngay_co)
+            try:
+                with open(f_dem, 'r', encoding='utf-8', newline='') as f: cu = f.read()
+            except OSError: cu = None
+            if cu != nd: ghi_file(f_dem, nd)
+
+# ---------- Tài khoản ----------
+def bam_mat_khau(mk, muoi=None):
+    muoi = muoi or secrets.token_hex(16)
+    return f"{muoi}${hashlib.pbkdf2_hmac('sha256', str(mk).encode('utf-8'), bytes.fromhex(muoi), 200_000).hex()}"
+
+def dung_mat_khau(u, mk):
+    muoi, _, ma = str(u.get('mat_khau', '')).partition('$')
+    if muoi == 'sha256':      # mật khẩu admin tạo từ bản app cũ, được đổi sang kiểu mới ngay khi đăng nhập
+        return hmac.compare_digest(hashlib.sha256(str(mk).encode('utf-8')).hexdigest(), ma)
+    thu = [mk] + ([mk.strip().lower()] if u.get('mac_dinh') else [])
+    try: return any(hmac.compare_digest(bam_mat_khau(m, muoi), u['mat_khau']) for m in thu)
+    except (KeyError, ValueError): return False
+
+def dat_mat_khau(u, mk, mac_dinh):
+    u.update(mat_khau=bam_mat_khau(mk), mac_dinh=mac_dinh, doi_luc=now_vn().isoformat(timespec='seconds'), phien=secrets.token_hex(4))
+
+def loi_mat_khau_moi(tk, moi, lai):
+    if len(moi) < 6: return "Mật khẩu mới cần ít nhất 6 ký tự!"
+    if moi.lower() == tk.lower(): return "Mật khẩu mới không được trùng tên tài khoản!"
+    if moi != lai: return "Hai lần nhập mật khẩu mới chưa khớp!"
+
+def doc_tai_khoan(moi_nhat=False):
+    """{'admin': {...}, 'users': {tên đăng nhập: {...}}}. Chỉ đọc; muốn sửa thì dùng sua_kho_tk."""
+    if KHO:
+        b = bo_dem()
+        if moi_nhat or not b['tk'] or time.time() - b['tk_luc'] > 30:
+            try: b['tk'], b['tk_luc'] = KHO.doc_cau_hinh('tai_khoan'), time.time()
+            except Exception:
+                if moi_nhat or not b['tk']: raise RuntimeError("Không kết nối được máy chủ dữ liệu, vui lòng thử lại sau ít phút.")
+        return b['tk']
+    kho = doc_json_file(os.path.join(_APP_DIR, TAI_KHOAN_FILE), {})
+    if 'admin' not in kho:
+        kho = tai_khoan_ban_dau(doc_json_file(os.path.join(_APP_DIR, ADMIN_CONFIG_FILE)), kho)
+        ghi_file(os.path.join(_APP_DIR, TAI_KHOAN_FILE), json.dumps(kho, ensure_ascii=False, indent=2))
+    return kho
+
+def sua_kho_tk(ham):
+    """Cho `ham(kho)` sửa bảng tài khoản mới nhất rồi lưu. `ham` trả về chuỗi lỗi nếu không hợp lệ."""
+    try:
+        with khoa_ghi():
+            if KHO:
+                loi, moi = KHO.sua_cau_hinh('tai_khoan', ham)
+                if not loi: bo_dem().update(tk=moi, tk_luc=time.time())
+                return loi or ""
+            kho = doc_tai_khoan()
+            loi = ham(kho)
+            if loi: return loi
+            ghi_file(os.path.join(_APP_DIR, TAI_KHOAN_FILE), json.dumps(kho, ensure_ascii=False, indent=2))
+            return ""
+    except Exception as e:
+        print("Lỗi sửa tài khoản:", type(e).__name__)
+        return "Chưa lưu được tài khoản lên máy chủ dữ liệu, vui lòng thử lại."
+
+def sua_tai_khoan(ham):
+    return sua_kho_tk(lambda kho: ham(kho['users']))
+
+def tim_tk(kho, tk):
+    """(thông tin tài khoản, có phải admin không)"""
+    if tk.lower() == kho['admin']['tk'].lower(): return kho['admin'], True
+    return kho['users'].get(tk.lower()), False
+
+SO_GIO_PHIEN = 12
+def ma_bam(ma): return hashlib.sha256(ma.encode('utf-8')).hexdigest()
+
+def nho_phien(nd):
+    """Cấp mã phiên để tải lại trang không phải đăng nhập lại. Mã nằm trong cookie, hết khi đóng trình duyệt hoặc sau 12 giờ."""
+    if not KHO: return
+    ma = secrets.token_urlsafe(32)
+    try: KHO.tao_phien(ma_bam(ma), nd['tk'], nd['phien'], SO_GIO_PHIEN)
+    except Exception: return
+    st.session_state.ma_phien = st.session_state.cookie = ma
+
+def vao_phien(tk, u, admin):
+    st.session_state.nguoi_dung = {'tk': tk, 'ten': u.get('ten') or tk, 'admin': admin, 'phien': u.get('phien')}
+    st.session_state.is_admin = admin
+
+def dang_nhap(user_inp, pass_inp):
+    tk, mk = clean_str(user_inp).lower(), str(pass_inp)
+    if not tk or not mk: return "Vui lòng nhập tên đăng nhập và mật khẩu."
+    try: u, admin = tim_tk(doc_tai_khoan(moi_nhat=True), tk)
+    except RuntimeError as e: return str(e)
+    # Đếm sai theo tài khoản, dùng chung mọi trình duyệt: tải lại trang không thoát được khóa
+    sai = bo_dem()['sai'].setdefault(tk if u else '?', {'lan': 0, 'den': 0.0})
+    if u and time.time() < sai['den']:
+        return f"Tài khoản này vừa bị nhập sai nhiều lần. Vui lòng thử lại sau {max(1, int(sai['den'] - time.time()))} giây."
+    if not u: bam_mat_khau(mk)      # tốn thời gian như thật, để không dò được tài khoản nào tồn tại
+    if not u or not dung_mat_khau(u, mk):
+        sai['lan'] += 1
+        if u and sai['lan'] % 5 == 0:
+            cho = min(900, 60 * 2 ** (sai['lan'] // 5 - 1))
+            sai['den'] = time.time() + cho
+            return f"Đăng nhập sai 5 lần. Tài khoản tạm khóa {cho // 60} phút."
+        return "Sai tên đăng nhập hoặc mật khẩu!"
+    if u.get('khoa'): return "Tài khoản này đang bị khóa. Vui lòng liên hệ admin."
+    bo_dem()['sai'].pop(tk, None)
+    if u['mat_khau'].startswith('sha256$'):
+        sua_kho_tk(lambda kho: kho['admin'].update(mat_khau=bam_mat_khau(mk)))
+    vao_phien(u.get('tk') or tk, u, admin)
+    nho_phien(st.session_state.nguoi_dung)
+    ghi_nhat_ky("Đăng nhập")
+    return ""
+
+def dang_xuat():
+    if KHO and st.session_state.get('ma_phien'):
+        try: KHO.xoa_phien(ma_bam(st.session_state.ma_phien))
+        except Exception: pass
+    st.session_state.nguoi_dung, st.session_state.is_admin = None, False
+    st.session_state.cookie = ""
+    for k in ('nhap_chinh', 'ma_phien'): st.session_state.pop(k, None)
+
+def dat_cookie():
+    """Ghi hoặc xóa cookie phiên. Giữ khung này tới hết lượt chạy, vì st.rerun() giữa chừng có thể gỡ nó trước khi trình duyệt chạy xong."""
+    if 'cookie' not in st.session_state: return
+    components.html(f"""<script>
+        const w = window.parent, xoa = {json.dumps(not st.session_state.cookie)};
+        w.document.cookie = "retime_phien=" + {json.dumps(st.session_state.cookie)} + "; path=/; SameSite=Strict"
+            + (w.location.protocol === "https:" ? "; Secure" : "") + (xoa ? "; max-age=0" : "");
+    </script>""", height=0)
+
+def ten_nguoi_dung():
+    nd = st.session_state.get('nguoi_dung')
+    return nd['ten'] if nd else 'Hệ thống'
+
+# ---------- Nhật ký ----------
+def doc_nk_file():
+    ds = []
+    try:
+        with open(NHAT_KY_FILE, 'r', encoding='utf-8') as f:
+            for dong in f:
+                try: ds.append(json.loads(dong))
+                except ValueError: continue
+    except OSError: pass
+    return [d for d in ds if d.get('Thoi_Gian', '') >= han_luu()]
+
+def doc_nhat_ky(ttl=60):
+    """Nhật ký trên Neon gộp với file trên máy chủ, mới nhất trước."""
+    b = bo_dem()
+    if KHO and time.time() - b['nk_luc'] > ttl:
+        try: b['nk'], b['nk_luc'] = KHO.doc_nhat_ky(han_luu()), time.time()
+        except Exception: pass
+    return sorted({d['ID']: d for d in b['nk'] + doc_nk_file()}.values(), key=lambda d: d['Thoi_Gian'], reverse=True)
+
+def ghi_nhat_ky(hanh_dong, chi_tiet="", ngay_lich=""):
+    nd = st.session_state.get('nguoi_dung') or {'tk': '', 'ten': 'Hệ thống'}
+    moi = {'ID': secrets.token_hex(6), 'Thoi_Gian': now_vn().strftime("%Y-%m-%d %H:%M:%S"), 'Ngay_Lich': ngay_lich,
+           'Tai_Khoan': nd['tk'], 'Nguoi_Dung': nd['ten'], 'Hanh_Dong': hanh_dong, 'Chi_Tiet': chi_tiet[:3000]}
+    with khoa_ghi():
+        ghi_file(NHAT_KY_FILE, "".join(json.dumps(d, ensure_ascii=False) + "\n" for d in doc_nk_file() + [moi]))
+        if not KHO: return
+        try: KHO.them_nhat_ky([moi])
+        except Exception: dong_bo(('nk',))
+
+if KHO and bo_dem()['cho'] and time.time() - bo_dem()['cho_luc'] > 15:
+    with khoa_ghi():
+        for _v in list(bo_dem()['cho']): dong_bo(_v)
 
 def get_fallback_file(prefix, ext, target_date):
     for i in range(1, DATA_RETENTION_DAYS + 1):
@@ -964,9 +1169,6 @@ def build_default_admin_config():
         except Exception:
             pass
     return {
-        "admin_user": "admin",
-        "admin_password_hash": "240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9",
-        "is_default_pw": True,
         "rules": dict(DEFAULT_RULES),
         "machine_defaults": dict(DEFAULT_MACHINE_CAPS),
         "thong_so": thongso_rows,
@@ -984,87 +1186,45 @@ def _parse_raw_admin_config(raw, default_cfg):
         except: cleaned_mach[name_k] = 1
     df_ts = normalize_thongso_df(pd.DataFrame(raw.get("thong_so") or default_cfg["thong_so"]))
     return {
-        "admin_user": clean_str(raw.get("admin_user", "admin")) or "admin",
-        "admin_password_hash": clean_str(raw.get("admin_password_hash")) or default_cfg["admin_password_hash"],
-        "is_default_pw": bool(raw.get("is_default_pw", True)),
         "updated_at": clean_str(raw.get("updated_at", "")),
         "rules": merged_rules,
         "machine_defaults": cleaned_mach,
         "thong_so": df_ts.to_dict('records'),
     }
 
-def doc_json_sheet(worksheet_name):
-    """(trạng thái, dict) của trang tính lưu một ô Config_JSON."""
-    tt, df = doc_sheet(worksheet_name)
-    if tt != 'ok': return tt, None
-    try: return 'ok', json.loads(clean_str(df.iloc[0]['Config_JSON']))
-    except Exception: return 'trong', None
-
-def _save_admin_config_to_gsheets(cfg):
-    if not USE_GSHEETS:
-        return False, "Chế độ Offline (chưa kết nối Google Sheets)"
-    try:
-        df_cfg = pd.DataFrame([{
-            'Updated_At': cfg.get('updated_at', ''),
-            'Config_JSON': json.dumps(cfg, ensure_ascii=False)
-        }])
-        return _upsert_gsheet_df("CauHinhAdmin", df_cfg)
-    except Exception as e:
-        return False, str(e)
-
 def load_admin_config():
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    cfg_path = os.path.join(current_dir, ADMIN_CONFIG_FILE)
-    default_cfg = build_default_admin_config()
-    local_raw = None
-    if os.path.exists(cfg_path):
+    cfg_path = os.path.join(_APP_DIR, ADMIN_CONFIG_FILE)
+    default_cfg, local_raw = build_default_admin_config(), doc_json_file(cfg_path)
+    chosen_raw, tren_neon = local_raw, False
+    if KHO:
         try:
-            with open(cfg_path, 'r', encoding='utf-8') as f:
-                local_raw = json.load(f)
-        except Exception:
-            local_raw = None
-    cloud_tt, cloud_raw = doc_json_sheet("CauHinhAdmin")
-    chosen_raw = None
-    if local_raw and cloud_raw:
-        t_loc = clean_str(local_raw.get("updated_at", ""))
-        t_cld = clean_str(cloud_raw.get("updated_at", ""))
-        chosen_raw = cloud_raw if (t_cld and (not t_loc or t_cld >= t_loc)) else local_raw
-    else:
-        chosen_raw = cloud_raw or local_raw
-    if chosen_raw:
-        parsed = _parse_raw_admin_config(chosen_raw, default_cfg)
-        if parsed != local_raw:
-            try: ghi_file(cfg_path, json.dumps(parsed, ensure_ascii=False, indent=2))
-            except OSError: pass
-        if cloud_tt == 'trong':
-            if not parsed.get("updated_at"):
-                parsed["updated_at"] = datetime.now().isoformat(timespec="seconds")
-            _save_admin_config_to_gsheets(parsed)
-        return parsed
-    try:
-        with open(cfg_path, 'w', encoding='utf-8') as f:
-            json.dump(default_cfg, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-    if cloud_tt == 'trong':
-        default_cfg["updated_at"] = datetime.now().isoformat(timespec="seconds")
-        _save_admin_config_to_gsheets(default_cfg)
-    return default_cfg
+            cloud_raw = KHO.doc_cau_hinh('he_thong')
+            if cloud_raw: chosen_raw, tren_neon = cloud_raw, True
+        except Exception: tren_neon = True      # đọc hỏng: dùng bản trên máy chủ, không ghi đè Neon
+    parsed = _parse_raw_admin_config(chosen_raw, default_cfg) if chosen_raw else default_cfg
+    parsed["updated_at"] = parsed.get("updated_at") or now_vn().isoformat(timespec="seconds")
+    if parsed != local_raw:
+        try: ghi_file(cfg_path, json.dumps(parsed, ensure_ascii=False, indent=2))
+        except OSError: pass
+    if KHO and not tren_neon:
+        try: KHO.luu_cau_hinh('he_thong', parsed)
+        except Exception: pass
+    return parsed
 
 def save_admin_config(cfg, sync_excel=True):
     current_dir = os.path.dirname(os.path.abspath(__file__))
     cfg_path = os.path.join(current_dir, ADMIN_CONFIG_FILE)
     df_ts = normalize_thongso_df(pd.DataFrame(cfg.get("thong_so", [])))
     cfg["thong_so"] = df_ts.to_dict('records')
-    cfg["updated_at"] = datetime.now().isoformat(timespec="seconds")
-    try:
-        with open(cfg_path, 'w', encoding='utf-8') as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-    cloud_ok, cloud_err = _save_admin_config_to_gsheets(cfg)
-    st.session_state.admin_cloud_ok = cloud_ok
-    st.session_state.admin_cloud_err = cloud_err
+    cfg["updated_at"] = now_vn().isoformat(timespec="seconds")
+    try: ghi_file(cfg_path, json.dumps(cfg, ensure_ascii=False, indent=2))
+    except OSError: pass
+    st.session_state.admin_cloud_ok = None
+    if KHO:
+        try:
+            KHO.luu_cau_hinh('he_thong', cfg)
+            st.session_state.admin_cloud_ok = True
+        except Exception: st.session_state.admin_cloud_ok = False
     excel_err = None
     if sync_excel:
         xlsx_path = os.path.join(current_dir, 'data.xlsx')
@@ -1076,10 +1236,7 @@ def save_admin_config(cfg, sync_excel=True):
                 excel_err = str(e)
     return excel_err
 
-def mtime(path):
-    try: return os.path.getmtime(path)
-    except OSError: return 0.0
-
+if not KHO: doc_tai_khoan()      # chế độ offline: tách mật khẩu admin khỏi file cấu hình cũ trước khi file được ghi lại
 # Nạp lại cấu hình khi admin ở phiên khác vừa lưu
 _cfg_path = os.path.join(_APP_DIR, ADMIN_CONFIG_FILE)
 if 'admin_cfg' not in st.session_state:
@@ -1162,29 +1319,59 @@ def get_default_ns():
 
 COT_LICH = ['Task', 'Base_Task', 'Loai_Thoi_Gian', 'Ma_BN', 'Ten_BN', 'Nhan_Vien', 'Ten_NV_Full', 'Start', 'Finish',
             'Thay_Doi', 'Gio_Cu', 'Tang_Ca', 'Uu_Tien', 'Chinh_Tay', 'May_So', 'Gio_Hen']
-DUOI_FILE = {'ns': 'csv', 'may': 'csv', 'bn': 'json', 'sched': 'json'}
 
-def file_ngay(loai, ngay):
-    return f"{loai}_{ngay}.{DUOI_FILE[loai]}"
+def tinh_thong_ke(df, so_may):
+    """Số liệu một ngày cho thống kê tháng, chỉ gồm mã BN, không có tên."""
+    d = df.copy()
+    for c in ('Tang_Ca', 'Base_Task', 'Loai_Thoi_Gian'):
+        d[c] = d[c].apply(clean_str) if c in d.columns else ''
+    d['Phut'] = ((pd.to_datetime(d['Finish']) - pd.to_datetime(d['Start'])).dt.total_seconds() / 60).round().astype(int)
+    d['Viec'] = [v if v == xl.KHAM else canonicalize_tt_name(v) for v in d['Base_Task'].where(d['Base_Task'] != '', d['Task'].astype(str).str.removesuffix(" - Lưu"))]
+    lam = d[d['Loai_Thoi_Gian'] != "Theo dõi"]
+    luot = [[nv, clean_str(g['Ten_NV_Full'].iloc[0]), viec, len(g), int(g['Phut'].sum()), int(g.loc[g['Tang_Ca'] != '', 'Phut'].sum())]
+            for (nv, viec), g in lam.groupby(['Nhan_Vien', 'Viec'])]
+    may_cua = {t: m for t, m in zip(df_thongso['Ten_Thu_Thuat'], df_thongso['Yeu_Cau_May_Moc']) if m not in xl.KHONG_MAY}
+    d['May'], lam_may = d['Viec'].map(may_cua), lam['Viec'].map(may_cua)
+    may = {m: [int((lam_may == m).sum()), int(g['Phut'].sum()), int(so_may.get(m, MACHINE_DEFAULTS.get(m, 1)))] for m, g in d.dropna(subset=['May']).groupby('May')}
+    return {'bn': sorted(set(d['Ma_BN'].astype(str))), 'luot': luot, 'may': may}
 
-def luu_file_ngay(loai, ngay, noi_dung):
-    ghi_file(file_ngay(loai, ngay), noi_dung)
-    st.session_state.setdefault('moc_file', {})[loai] = mtime(file_ngay(loai, ngay))
+def so_may_cua(df_may):
+    return {clean_str(r['Ten_May']): int(r['So_Luong']) for _, r in df_may.iterrows()}
 
 def save_ns_data_db(df, date_str):
     df_save = df.drop(columns=['STT']) if 'STT' in df.columns else df
     luu_file_ngay('ns', date_str, df_save.to_csv(index=False))
-    update_gsheets_safe("NhanSu", df_save, date_str)
 
 def save_bn_data_db(bn_list, date_str):
     luu_file_ngay('bn', date_str, json.dumps(bn_list, ensure_ascii=False, indent=2))
-    df = pd.DataFrame(bn_list)
-    if df.empty: df = pd.DataFrame(columns=["Ma_BN", "Ten_BN", "BS_Kham", "Y_Lenh", "Created_At", "Gio_Ra_Vien", "Gio_Kham", "Kham_Benh", "Uu_Tien"])
-    update_gsheets_safe("BenhNhan", df, date_str)
 
 def save_sched_data_db(df, date_str):
     luu_file_ngay('sched', date_str, df.to_json(orient='records', date_format='iso'))
-    update_gsheets_safe("LichTrinh", df, date_str)
+    luu_file_ngay('tk', date_str, None if df.empty else json.dumps(tinh_thong_ke(df, so_may_cua(st.session_state.may_data)), ensure_ascii=False))
+
+def sao_luu_sheet(conn, ngay):
+    """Chép toàn bộ dữ liệu sang các trang SaoLuu_* của Google Sheets, mỗi ngày một lần, chạy nền."""
+    from kho_neon import bang_sao_luu
+    try:
+        if not KHO.gianh_viec('sao_luu', ngay): return
+        for ten, df in bang_sao_luu(KHO).items():
+            try: conn.update(worksheet=f"SaoLuu_{ten}", data=df)
+            except Exception: conn.create(worksheet=f"SaoLuu_{ten}", data=df)
+        KHO.luu_cau_hinh('sao_luu_xong', now_vn().strftime("%H:%M %d/%m/%Y"))
+    except Exception as e: print("Sao lưu sang Google Sheets chưa xong:", type(e).__name__)
+
+@st.cache_resource(max_entries=2, show_spinner=False)
+def viec_hang_ngay(ngay):
+    """Dọn dữ liệu quá hạn, bổ sung thống kê cho các ngày chưa có, sao lưu."""
+    KHO.don_dep(han_luu(), han_luu(THANG_GIU_THONG_KE * 31))
+    for n in KHO.lich_thieu_tk():
+        try:
+            may = KHO.doc_mot('may', n)
+            tk = tinh_thong_ke(pd.DataFrame(json.loads(KHO.doc_mot('sched', n))), so_may_cua(pd.read_csv(io.StringIO(may))) if may else {})
+            KHO.luu_ngay('tk', n, json.dumps(tk, ensure_ascii=False))
+        except (ValueError, KeyError, TypeError) as e: print("Không tính được thống kê ngày", n, type(e).__name__)
+    if CO_SHEET: threading.Thread(target=sao_luu_sheet, args=(mo_sheet(), ngay), daemon=True).start()
+    return True
 
 def normalize_ns(df):
     df = df.copy()
@@ -1271,177 +1458,136 @@ def normalize_may(df, cfg=None):
 def save_may_data_db(df, date_str):
     df_save = df[['Ten_May', 'So_Luong', 'Ghi_Chu']].copy()
     luu_file_ngay('may', date_str, df_save.to_csv(index=False))
-    update_gsheets_safe("MayMoc", df_save, date_str)
-
-_ALT_DEFAULT_PW_HASH = "8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918"
-
-def verify_admin_login(user_inp, pass_inp):
-    u = clean_str(user_inp)
-    p = str(pass_inp)
-    expected_u = clean_str(admin_cfg.get("admin_user", "admin"))
-    u_ok = hmac.compare_digest(u.encode('utf-8'), expected_u.encode('utf-8'))
-    p_hash = hash_password(p).encode('utf-8')
-    stored_hash = clean_str(admin_cfg.get("admin_password_hash", "")).encode('utf-8')
-    p_ok = hmac.compare_digest(p_hash, stored_hash)
-    if admin_cfg.get("is_default_pw", True):
-        p_ok = p_ok or hmac.compare_digest(p_hash, _ALT_DEFAULT_PW_HASH.encode('utf-8'))
-    return u_ok and p_ok
 
 # ==========================================
-# TÀI KHOẢN NGƯỜI DÙNG & NHẬT KÝ
+# CỔNG ĐĂNG NHẬP: CHƯA ĐĂNG NHẬP THÌ DỪNG TẠI ĐÂY
 # ==========================================
-def bam_mat_khau(mk, muoi=None):
-    muoi = muoi or secrets.token_hex(16)
-    return f"{muoi}${hashlib.pbkdf2_hmac('sha256', str(mk).encode('utf-8'), bytes.fromhex(muoi), 200_000).hex()}"
-
-def dung_mat_khau(u, mk):
-    muoi = str(u.get('mat_khau', '')).split('$')[0]
-    thu = [mk] + ([mk.strip().lower()] if u.get('mac_dinh') else [])
-    try: return any(hmac.compare_digest(bam_mat_khau(m, muoi), u['mat_khau']) for m in thu)
-    except (KeyError, ValueError): return False
-
-def doc_tai_khoan(moi_nhat=False):
-    """{'updated_at', 'users': {tên đăng nhập: {...}}}. moi_nhat: đối chiếu thêm Google Sheets."""
+st.session_state.setdefault('nguoi_dung', None)
+if not st.session_state.nguoi_dung and not st.session_state.get('da_xem_cookie'):
+    st.session_state.da_xem_cookie = True
     try:
-        with open(os.path.join(_APP_DIR, TAI_KHOAN_FILE), 'r', encoding='utf-8') as f: kho = json.load(f)
-    except (OSError, ValueError): kho = None
-    if moi_nhat or kho is None:
-        tt, may_chu = doc_json_sheet("TaiKhoan")
-        if tt == 'loi' and kho is None:
-            raise RuntimeError("Không đọc được danh sách tài khoản từ Google Sheets, vui lòng thử lại sau ít phút.")
-        if may_chu and (kho is None or may_chu.get('updated_at', '') > kho.get('updated_at', '')):
-            kho = may_chu
-            ghi_file(os.path.join(_APP_DIR, TAI_KHOAN_FILE), json.dumps(kho, ensure_ascii=False, indent=2))
-        elif kho is None:
-            kho = {'updated_at': '', 'users': {}}
-            ghi_file(os.path.join(_APP_DIR, TAI_KHOAN_FILE), json.dumps(kho, ensure_ascii=False, indent=2))
-    return kho
-
-def sua_tai_khoan(ham):
-    """Đọc bản mới nhất, cho `ham(users)` sửa rồi lưu. `ham` trả về chuỗi lỗi nếu không hợp lệ."""
-    try:
-        with khoa_ghi():
-            kho = doc_tai_khoan(moi_nhat=True)
-            loi = ham(kho['users'])
-            if loi: return loi
-            kho['updated_at'] = now_vn().isoformat()
-            ghi_file(os.path.join(_APP_DIR, TAI_KHOAN_FILE), json.dumps(kho, ensure_ascii=False, indent=2))
-            if USE_GSHEETS:
-                ok, _ = _upsert_gsheet_df("TaiKhoan", pd.DataFrame([{'Updated_At': kho['updated_at'], 'Config_JSON': json.dumps(kho, ensure_ascii=False)}]))
-                if not ok: st.session_state.loi_dong_bo = "TaiKhoan"
-        return ""
-    except (OSError, RuntimeError) as e:
-        return str(e)
-
-def dat_mat_khau(u, mk, mac_dinh):
-    u.update(mat_khau=bam_mat_khau(mk), mac_dinh=mac_dinh, doi_luc=now_vn().isoformat(timespec='seconds'), phien=secrets.token_hex(4))
-
-def dang_nhap(user_inp, pass_inp):
-    now_ts = time.time()
-    lock_until = float(st.session_state.get('login_lock_until', 0.0))
-    if now_ts < lock_until:
-        return f"Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau {max(1, int(lock_until - now_ts))} giây."
-    nguoi, tk = None, clean_str(user_inp).lower()
-    if verify_admin_login(user_inp, pass_inp):
-        nguoi = {'tk': admin_cfg['admin_user'], 'ten': 'Quản trị viên', 'admin': True}
-    else:
-        try: u = doc_tai_khoan(moi_nhat=True)['users'].get(tk)
-        except RuntimeError as e: return str(e)
-        if u and dung_mat_khau(u, str(pass_inp)):
-            if u.get('khoa'): return "Tài khoản này đang bị khóa. Vui lòng liên hệ admin."
-            nguoi = {'tk': tk, 'ten': u['ten'], 'admin': False, 'phien': u.get('phien')}
-    if nguoi:
-        st.session_state.login_fail_count, st.session_state.login_lock_until = 0, 0.0
-        st.session_state.nguoi_dung, st.session_state.is_admin = nguoi, nguoi['admin']
-        return ""
-    fails = int(st.session_state.get('login_fail_count', 0)) + 1
-    if fails >= 5:
-        st.session_state.login_fail_count, st.session_state.login_lock_until = 0, now_ts + 30.0
-        return "Đăng nhập sai quá 5 lần. Tạm khóa 30 giây."
-    st.session_state.login_fail_count = fails
-    return "Sai tài khoản hoặc mật khẩu!"
-
-def dang_xuat():
-    st.session_state.nguoi_dung, st.session_state.is_admin = None, False
-    st.session_state.pop('nhap_chinh', None)
-
-def doc_nhat_ky(ttl=60):
-    """Nhật ký từ file trên máy chủ gộp với Google Sheets, mới nhất trước."""
-    ds = {}
-    tt, df = doc_sheet("NhatKy", ttl=ttl)
-    if tt == 'ok' and 'ID' in df.columns:
-        for d in df.to_dict('records'): ds[clean_str(d.get('ID'))] = {k: clean_str(v) for k, v in d.items()}
-    try:
-        with open(NHAT_KY_FILE, 'r', encoding='utf-8') as f:
-            for dong in f:
-                try: d = json.loads(dong)
-                except ValueError: continue
-                ds[d['ID']] = d
-    except OSError: pass
-    han = (now_vn() - timedelta(days=DATA_RETENTION_DAYS)).strftime("%Y-%m-%d")
-    return sorted((d for d in ds.values() if d.get('Thoi_Gian', '') >= han), key=lambda d: d['Thoi_Gian'], reverse=True), tt
-
-def ghi_nhat_ky(hanh_dong, chi_tiet="", ngay_lich=""):
-    nd = st.session_state.get('nguoi_dung') or {'tk': '', 'ten': 'Không đăng nhập'}
-    moi = {'ID': secrets.token_hex(6), 'Thoi_Gian': now_vn().strftime("%Y-%m-%d %H:%M:%S"), 'Ngay_Lich': ngay_lich,
-           'Tai_Khoan': nd['tk'], 'Nguoi_Dung': nd['ten'], 'Hanh_Dong': hanh_dong, 'Chi_Tiet': chi_tiet[:3000]}
-    with khoa_ghi():
-        ds, tt = doc_nhat_ky(ttl=0)
-        ds = [moi] + ds
-        ghi_file(NHAT_KY_FILE, "".join(json.dumps(d, ensure_ascii=False) + "\n" for d in reversed(ds)))
-        if tt in ('ok', 'trong'):
-            ok, _ = _upsert_gsheet_df("NhatKy", pd.DataFrame(ds))
-            if not ok: st.session_state.loi_dong_bo = "NhatKy"
+        _ma = st.context.cookies.get('retime_phien') if KHO else None
+        _p = KHO.doc_phien(ma_bam(_ma)) if _ma else None
+        if _p:
+            _u, _la_ad = tim_tk(doc_tai_khoan(moi_nhat=True), _p[0])
+            if _u and not _u.get('khoa') and _u.get('phien') == _p[1]:
+                vao_phien(_p[0], _u, _la_ad)
+                st.session_state.ma_phien = _ma
+    except Exception as _e: print("Không khôi phục được phiên:", type(_e).__name__)
 
 # Tài khoản bị khóa, xóa hoặc đặt lại mật khẩu thì phiên đang mở phải thoát
-st.session_state.setdefault('nguoi_dung', None)
-if st.session_state.nguoi_dung and not st.session_state.nguoi_dung['admin']:
+_tk_ht = {}
+if st.session_state.nguoi_dung:
     try:
-        _u = doc_tai_khoan()['users'].get(st.session_state.nguoi_dung['tk'])
-        if not _u or _u.get('khoa') or _u.get('phien') != st.session_state.nguoi_dung.get('phien'):
+        _tk_ht = tim_tk(doc_tai_khoan(), st.session_state.nguoi_dung['tk'])[0]
+        if not _tk_ht or _tk_ht.get('khoa') or _tk_ht.get('phien') != st.session_state.nguoi_dung.get('phien'):
             dang_xuat()
-            st.warning("Phiên đăng nhập đã hết hiệu lực vì tài khoản vừa được thay đổi. Vui lòng đăng nhập lại.")
-    except RuntimeError: pass
+            st.session_state.tb_dang_nhap = "Phiên đăng nhập đã hết hiệu lực vì tài khoản vừa được thay đổi. Vui lòng đăng nhập lại."
+    except RuntimeError: _tk_ht = {}
 
-def khung_dang_nhap(vi_tri):
-    """Khung đăng nhập / tài khoản, dùng ở thanh bên và ở nút phía trên."""
-    nd = st.session_state.nguoi_dung
-    if not nd:
-        with st.form(f"{vi_tri}_login_form"):
-            u = st.text_input("Tài khoản", placeholder="Nhập tài khoản...", key=f"{vi_tri}_login_user")
-            p = st.text_input("Mật khẩu", type="password", placeholder="Nhập mật khẩu...", key=f"{vi_tri}_login_pass")
-            if st.form_submit_button("🔓 Đăng nhập", type="primary", use_container_width=True):
-                loi = dang_nhap(u, p)
-                if loi: st.error(loi)
+def the_dang_nhap(tieu_de, mo_ta):
+    """Thẻ trắng giữa màn hình, nền chuyển màu nhạt."""
+    st.markdown("""<style>
+        .stApp { background: linear-gradient(135deg, #DDF7EC 0%, #F3F6F9 38%, #F1F5F9 100%) !important; }
+        [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stExpandSidebarButton"], [data-testid="stHeaderLogo"] { display: none !important; }
+        [data-testid="stHeader"] { background: transparent !important; }
+        .block-container { padding-top: clamp(1.5rem, 9vh, 6rem) !important; }
+        .st-key-the_dn { width: 100% !important; max-width: 402px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 14px;
+            padding: 28px 28px 26px !important; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07); gap: 0.75rem !important; }
+        .st-key-the_dn [data-testid="stForm"] { border: none !important; padding: 0 !important; }
+        .dn-dau { text-align: center; padding-bottom: 20px; }
+        .dn-dau img { width: 60px; height: 60px; border-radius: 12px; border: 1px solid #BAE6FD; padding: 3px; background: #FFFFFF; }
+        .dn-ten { font-size: 1.32rem; font-weight: 700; color: #0F172A; margin: 10px 0 4px; line-height: 1.3; }
+        .dn-mo-ta { font-size: 0.86rem; color: #475569; line-height: 1.5; }
+        .st-key-the_dn [data-testid="stWidgetLabel"] p { font-size: 0.86rem !important; font-weight: 500 !important; color: #334155 !important; }
+        .st-key-the_dn [data-testid="stTextInputRootElement"] { border: 1px solid #CBD5E1 !important; border-radius: 8px !important; background: #FFFFFF !important; }
+        .st-key-the_dn [data-testid="stTextInputRootElement"]:focus-within { border-color: #0F766E !important; box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15) !important; }
+        .st-key-the_dn [data-testid="stTextInputRootElement"] > div, .st-key-the_dn input { background: transparent !important; }
+        .st-key-the_dn input { font-family: 'Be Vietnam Pro', sans-serif !important; }
+        .st-key-the_dn [data-testid="InputInstructions"] { display: none !important; }
+        .st-key-the_dn button[kind="primaryFormSubmit"] { background: #0F766E !important; border-color: #0F766E !important; color: #FFFFFF !important;
+            border-radius: 8px !important; min-height: 40px; margin-top: 6px; }
+        .st-key-the_dn button[kind="primaryFormSubmit"] p { font-weight: 600 !important; }
+        .st-key-the_dn button[kind="primaryFormSubmit"]:hover { background: #115E59 !important; border-color: #115E59 !important; }
+    </style>""", unsafe_allow_html=True)
+    the = st.container(key="the_dn")
+    logo = f"<img src='{_LOGO_DATA_URI}' alt='reTIME'>" if _LOGO_DATA_URI else ""
+    the.markdown(f"<div class='dn-dau'>{logo}<div class='dn-ten'>{html_escape(tieu_de)}</div><div class='dn-mo-ta'>{html_escape(mo_ta)}</div></div>", unsafe_allow_html=True)
+    return the
+
+def dung_o_cong():
+    dat_cookie()
+    st.session_state.pop('cookie', None)
+    st.stop()
+
+if not st.session_state.nguoi_dung:
+    with the_dang_nhap("Đăng nhập", "Hệ thống xếp lịch điều trị Y học cổ truyền"):
+        if 'tb_dang_nhap' in st.session_state: st.warning(st.session_state.pop('tb_dang_nhap'))
+        with st.form("dang_nhap", border=False):
+            _u_nhap = st.text_input("Tên đăng nhập", key="dn_tk", autocomplete="username")
+            _p_nhap = st.text_input("Mật khẩu", type="password", key="dn_mk", autocomplete="current-password")
+            _cho_loi = st.empty()
+            if st.form_submit_button("Đăng nhập", type="primary", icon=":material/login:", use_container_width=True):
+                _loi = dang_nhap(_u_nhap, _p_nhap)
+                if _loi: _cho_loi.error(_loi)
                 else: st.rerun()
-        st.caption("Không đăng nhập vẫn thêm bệnh nhân và xếp lịch được. Đăng nhập để chỉnh giờ từng thủ thuật.")
-        return
+    dung_o_cong()
+
+if _tk_ht.get('mac_dinh'):
+    _nd = st.session_state.nguoi_dung
+    with the_dang_nhap("Đặt mật khẩu mới", f"Xin chào {_nd['ten']}. Tài khoản đang dùng mật khẩu mặc định, vui lòng đặt mật khẩu riêng để tiếp tục."):
+        with st.form("mk_dau", border=False):
+            _m1 = st.text_input("Mật khẩu mới (ít nhất 6 ký tự)", type="password", key="mkd_1", autocomplete="new-password")
+            _m2 = st.text_input("Nhập lại mật khẩu mới", type="password", key="mkd_2", autocomplete="new-password")
+            _cho_loi = st.empty()
+            if st.form_submit_button("Lưu và tiếp tục", type="primary", icon=":material/check:", use_container_width=True):
+                def _dat_dau(kho):
+                    u = tim_tk(kho, _nd['tk'])[0]
+                    loi = loi_mat_khau_moi(_nd['tk'], _m1, _m2) if u else "Tài khoản không còn tồn tại."
+                    if loi: return loi
+                    dat_mat_khau(u, _m1, False)
+                    _nd['phien'] = u['phien']
+                _loi = sua_kho_tk(_dat_dau)
+                if _loi: _cho_loi.error(_loi)
+                else:
+                    nho_phien(_nd)
+                    ghi_nhat_ky("Đổi mật khẩu")
+                    st.rerun()
+        if st.button("Đăng xuất", key="mkd_thoat", use_container_width=True):
+            dang_xuat()
+            st.rerun()
+    dung_o_cong()
+
+dat_cookie()
+if KHO:
+    try: viec_hang_ngay(now_vn().strftime("%Y-%m-%d"))
+    except Exception as _e: print("Việc hằng ngày chưa chạy được:", type(_e).__name__)
+
+def khung_tai_khoan(vi_tri):
+    """Thông tin tài khoản, đổi mật khẩu, đăng xuất; dùng ở thanh bên và ở nút phía trên."""
+    nd = st.session_state.nguoi_dung
     st.success(f"Đang đăng nhập: **{nd['ten']}** ({nd['tk']})")
     if nd['admin']:
-        st.caption("Bạn có quyền chỉnh giờ, sửa thông số thủ thuật, quy tắc, máy mặc định và quản lý tài khoản.")
-    else:
-        st.caption("Bạn có quyền chỉnh giờ từng thủ thuật trong lịch đã xếp.")
-        if doc_tai_khoan()['users'].get(nd['tk'], {}).get('mac_dinh'):
-            st.warning("Bạn đang dùng mật khẩu mặc định. Hãy đổi mật khẩu để người khác không dùng được tài khoản này.")
-        with st.expander("🔑 Đổi mật khẩu"):
-            with st.form(f"{vi_tri}_doi_mk", clear_on_submit=True):
-                cu = st.text_input("Mật khẩu hiện tại", type="password", key=f"{vi_tri}_mk_cu")
-                moi = st.text_input("Mật khẩu mới (ít nhất 6 ký tự)", type="password", key=f"{vi_tri}_mk_moi")
-                lai = st.text_input("Nhập lại mật khẩu mới", type="password", key=f"{vi_tri}_mk_lai")
-                if st.form_submit_button("Cập nhật mật khẩu", use_container_width=True):
-                    def _doi(users):
-                        u = users.get(nd['tk'])
-                        if not u or not dung_mat_khau(u, cu): return "Mật khẩu hiện tại không đúng!"
-                        if len(moi) < 6: return "Mật khẩu mới cần ít nhất 6 ký tự!"
-                        if moi.lower() == nd['tk']: return "Mật khẩu mới không được trùng tên tài khoản!"
-                        if moi != lai: return "Hai lần nhập mật khẩu mới chưa khớp!"
-                        dat_mat_khau(u, moi, False)
-                        nd['phien'] = u['phien']
-                    loi = sua_tai_khoan(_doi)
-                    if loi: st.error(loi)
-                    else:
-                        ghi_nhat_ky("Đổi mật khẩu")
-                        st.success("✅ Đã đổi mật khẩu.")
+        st.caption("Bạn có toàn quyền: xếp lịch, chỉnh giờ, sửa thông số thủ thuật, quy tắc, máy mặc định và quản lý tài khoản.")
+    with st.expander("🔑 Đổi mật khẩu"):
+        with st.form(f"{vi_tri}_doi_mk", clear_on_submit=True):
+            cu = st.text_input("Mật khẩu hiện tại", type="password", key=f"{vi_tri}_mk_cu")
+            moi = st.text_input("Mật khẩu mới (ít nhất 6 ký tự)", type="password", key=f"{vi_tri}_mk_moi")
+            lai = st.text_input("Nhập lại mật khẩu mới", type="password", key=f"{vi_tri}_mk_lai")
+            if st.form_submit_button("Cập nhật mật khẩu", use_container_width=True):
+                def _doi(kho):
+                    u = tim_tk(kho, nd['tk'])[0]
+                    if not u or not dung_mat_khau(u, cu): return "Mật khẩu hiện tại không đúng!"
+                    loi = loi_mat_khau_moi(nd['tk'], moi, lai)
+                    if loi: return loi
+                    dat_mat_khau(u, moi, False)
+                    nd['phien'] = u['phien']
+                loi = sua_kho_tk(_doi)
+                if loi: st.error(loi)
+                else:
+                    nho_phien(nd)
+                    ghi_nhat_ky("Đổi mật khẩu")
+                    st.success("✅ Đã đổi mật khẩu.")
     if st.button("🚪 Đăng xuất", key=f"{vi_tri}_logout", use_container_width=True):
         dang_xuat()
         st.rerun()
@@ -1449,10 +1595,9 @@ def khung_dang_nhap(vi_tri):
 # ==========================================
 # HEADER & THANH CÔNG CỤ CHÍNH
 # ==========================================
-sync_pill = "<span class='status-pill pill-online'>🟢 Google Sheets Online</span>" if USE_GSHEETS else "<span class='status-pill pill-offline'>🟡 Lưu nội bộ (Offline)</span>"
+sync_pill = "<span class='status-pill pill-online'>🟢 Neon Online</span>" if KHO else "<span class='status-pill pill-offline'>🟡 Lưu nội bộ (Offline)</span>"
 _nd = st.session_state.nguoi_dung
-role_pill = ("<span class='status-pill pill-staff'>👤 Chưa đăng nhập</span>" if not _nd else
-             f"<span class='status-pill pill-admin'>{'🛡️' if _nd['admin'] else '👤'} {html_escape(_nd['ten'])}</span>")
+role_pill = f"<span class='status-pill pill-admin'>{'🛡️' if _nd['admin'] else '👤'} {html_escape(_nd['ten'])}</span>"
 hero_logo_html = f"<img src='{_LOGO_DATA_URI}' alt='reTIME' class='retime-hero-logo'>" if _LOGO_DATA_URI else ""
 
 st.markdown(f"""
@@ -1474,7 +1619,7 @@ st.markdown(f"""
 </div>
 """, unsafe_allow_html=True)
 
-# Sidebar đăng nhập Admin & Xem nhanh quy tắc
+# Thanh bên: tài khoản & xem nhanh quy tắc
 with st.sidebar:
     if _LOGO_DATA_URI:
         st.markdown(f"""
@@ -1487,7 +1632,7 @@ with st.sidebar:
         </div>
         """, unsafe_allow_html=True)
     st.markdown("### 🔐 Tài khoản")
-    khung_dang_nhap("sb")
+    khung_tai_khoan("sb")
 
     st.divider()
     st.markdown("### 📐 Quy tắc hiện tại")
@@ -1512,18 +1657,14 @@ date_str = selected_date.strftime("%Y-%m-%d")
 
 with col_admin_pop:
     st.write("<div style='margin-top: 26px;'></div>", unsafe_allow_html=True)
-    with st.popover(f"👤 {_nd['ten']}" if _nd else "🔐 Đăng nhập", use_container_width=True):
-        khung_dang_nhap("top")
+    with st.popover(f"👤 {_nd['ten']}", use_container_width=True):
+        khung_tai_khoan("top")
 
 with col_btn:
     st.write("<div style='margin-top: 26px;'></div>", unsafe_allow_html=True)
     if st.button("🔄 Làm mới dữ liệu ngày", type="secondary", use_container_width=True):
-        if os.path.exists(f"sched_{date_str}.json"): os.remove(f"sched_{date_str}.json")
-        st.session_state.setdefault('moc_file', {})['sched'] = 0.0
+        for _loai in ('sched', 'tk'): luu_file_ngay(_loai, date_str, None)
         luu_file_ngay('bn', date_str, "[]")
-        if USE_GSHEETS:
-            update_gsheets_safe("BenhNhan", pd.DataFrame(), date_str)
-            update_gsheets_safe("LichTrinh", pd.DataFrame(), date_str)
         st.session_state.bn_list = []
         if 'df_schedule' in st.session_state: del st.session_state['df_schedule']
         st.session_state.unscheduled_logs = []
@@ -1531,14 +1672,17 @@ with col_btn:
         ghi_nhat_ky("Làm mới dữ liệu ngày", "Xóa danh sách bệnh nhân và lịch của ngày", date_str)
         st.rerun()
 
-if st.session_state.get('loi_dong_bo'):
-    st.warning(f"⚠️ Chưa đồng bộ được lên Google Sheets (trang {st.session_state.pop('loi_dong_bo')}). Dữ liệu vẫn được lưu trên máy chủ và sẽ đồng bộ ở lần lưu kế tiếp.")
+if KHO and bo_dem()['cho']:
+    st.warning("⚠️ Vừa mất kết nối với Neon nên có thay đổi chưa được lưu lâu dài. Dữ liệu đang giữ trên máy chủ của app và sẽ tự đẩy lên lại ở lần thao tác kế tiếp.")
 
 # ==========================================
 # NẠP DỮ LIỆU THEO NGÀY LÀM VIỆC
 # ==========================================
-_moc_file = {k: mtime(file_ngay(k, date_str)) for k in DUOI_FILE}
 _doi_ngay = 'selected_date' not in st.session_state or st.session_state.selected_date != selected_date
+if _doi_ngay: keo_ve(date_str)
+if st.session_state.pop('loi_doc', False):
+    dung_app("Chưa đọc được dữ liệu của ngày này", "Không kết nối được máy chủ Neon. Dữ liệu không bị ảnh hưởng, vui lòng thử lại sau ít phút.")
+_moc_file = {k: mtime(file_ngay(k, date_str)) for k in LOAI_NGAY}
 # Phiên khác (người dùng khác) vừa lưu dữ liệu của cùng ngày: nạp lại, tránh ghi đè bằng bản cũ
 vua_dong_bo = not _doi_ngay and _moc_file != st.session_state.get('moc_file')
 if _doi_ngay or vua_dong_bo:
@@ -1550,30 +1694,16 @@ if _doi_ngay or vua_dong_bo:
 
     if os.path.exists(f"ns_{date_str}.csv"): st.session_state.ns_data = pd.read_csv(f"ns_{date_str}.csv")
     else:
-        db_data = get_data_from_db("NhanSu", date_str)
-        if db_data is not None: st.session_state.ns_data = db_data
-        else:
-            fb_ns = get_fallback_file('ns', 'csv', selected_date)
-            if fb_ns: st.session_state.ns_data = pd.read_csv(fb_ns)
-            else:
-                fb_db = get_fallback_from_db("NhanSu", selected_date)
-                if fb_db is not None: st.session_state.ns_data = fb_db
-                else: st.session_state.ns_data = get_default_ns()
+        fb_ns = get_fallback_file('ns', 'csv', selected_date)
+        st.session_state.ns_data = pd.read_csv(fb_ns) if fb_ns else get_default_ns()
 
     st.session_state.ns_data = normalize_ns(st.session_state.ns_data)
     st.session_state.ns_ver = st.session_state.get('ns_ver', 0) + 1
 
     if os.path.exists(f"may_{date_str}.csv"): st.session_state.may_data = pd.read_csv(f"may_{date_str}.csv")
     else:
-        db_may = get_data_from_db("MayMoc", date_str)
-        if db_may is not None: st.session_state.may_data = db_may
-        else:
-            fb_may = get_fallback_file('may', 'csv', selected_date)
-            if fb_may: st.session_state.may_data = pd.read_csv(fb_may)
-            else:
-                fb_db_may = get_fallback_from_db("MayMoc", selected_date)
-                if fb_db_may is not None: st.session_state.may_data = fb_db_may
-                else: st.session_state.may_data = get_default_may()
+        fb_may = get_fallback_file('may', 'csv', selected_date)
+        st.session_state.may_data = pd.read_csv(fb_may) if fb_may else get_default_may()
     st.session_state.may_data = normalize_may(st.session_state.may_data)
     st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
     st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
@@ -1581,17 +1711,9 @@ if _doi_ngay or vua_dong_bo:
     if os.path.exists(f"bn_{date_str}.json"):
         with open(f"bn_{date_str}.json", 'r', encoding='utf-8') as f: st.session_state.bn_list = sanitize_bn_list(json.load(f))
     else:
-        db_data = get_data_from_db("BenhNhan", date_str)
-        if db_data is not None: st.session_state.bn_list = sanitize_bn_list(db_data.to_dict('records'))
-        else:
-            fb_bn = get_fallback_file('bn', 'json', selected_date)
-            if fb_bn:
-                with open(fb_bn, 'r', encoding='utf-8') as f: st.session_state.bn_list = sanitize_bn_list(json.load(f))
-            else:
-                fb_db = get_fallback_from_db("BenhNhan", selected_date)
-                if fb_db is not None: st.session_state.bn_list = sanitize_bn_list(fb_db.to_dict('records'))
-                else: st.session_state.bn_list = []
-            for bn in st.session_state.bn_list: bn['Kham_Benh'] = selected_date.weekday() < 5
+        fb_bn = get_fallback_file('bn', 'json', selected_date)
+        st.session_state.bn_list = sanitize_bn_list(doc_json_file(fb_bn, [])) if fb_bn else []
+        for bn in st.session_state.bn_list: bn['Kham_Benh'] = selected_date.weekday() < 5
 
     if os.path.exists(f"sched_{date_str}.json"):
         st.session_state.df_schedule = pd.read_json(f"sched_{date_str}.json", orient='records')
@@ -1599,33 +1721,15 @@ if _doi_ngay or vua_dong_bo:
             st.session_state.df_schedule['Start'] = pd.to_datetime(st.session_state.df_schedule['Start'])
             st.session_state.df_schedule['Finish'] = pd.to_datetime(st.session_state.df_schedule['Finish'])
     else:
-        db_data = get_data_from_db("LichTrinh", date_str)
-        if db_data is not None and not db_data.empty:
-            st.session_state.df_schedule = db_data
-            st.session_state.df_schedule['Start'] = pd.to_datetime(st.session_state.df_schedule['Start'])
-            st.session_state.df_schedule['Finish'] = pd.to_datetime(st.session_state.df_schedule['Finish'])
-        else:
-            fb_sched = get_fallback_file('sched', 'json', selected_date)
-            if fb_sched and len(st.session_state.bn_list) > 0:
-                try:
-                    df_fb = pd.read_json(fb_sched, orient='records')
-                    if not df_fb.empty:
-                        df_fb['Start'] = pd.to_datetime(df_fb['Start']).apply(lambda dt: datetime.combine(selected_date, dt.time()))
-                        df_fb['Finish'] = pd.to_datetime(df_fb['Finish']).apply(lambda dt: datetime.combine(selected_date, dt.time()))
-                        st.session_state.df_schedule = df_fb
-                    elif 'df_schedule' in st.session_state: del st.session_state['df_schedule']
-                except:
-                    if 'df_schedule' in st.session_state: del st.session_state['df_schedule']
-            else:
-                fb_db = get_fallback_from_db("LichTrinh", selected_date)
-                if fb_db is not None and not fb_db.empty and len(st.session_state.bn_list) > 0:
-                    try:
-                        fb_db['Start'] = pd.to_datetime(fb_db['Start']).apply(lambda dt: datetime.combine(selected_date, dt.time()))
-                        fb_db['Finish'] = pd.to_datetime(fb_db['Finish']).apply(lambda dt: datetime.combine(selected_date, dt.time()))
-                        st.session_state.df_schedule = fb_db
-                    except:
-                        if 'df_schedule' in st.session_state: del st.session_state['df_schedule']
-                elif 'df_schedule' in st.session_state: del st.session_state['df_schedule']
+        st.session_state.pop('df_schedule', None)
+        fb_sched = get_fallback_file('sched', 'json', selected_date)
+        if fb_sched and len(st.session_state.bn_list) > 0:
+            try:
+                df_fb = pd.read_json(fb_sched, orient='records')
+                if not df_fb.empty:
+                    for _c in ('Start', 'Finish'): df_fb[_c] = pd.to_datetime(df_fb[_c]).apply(lambda dt: datetime.combine(selected_date, dt.time()))
+                    st.session_state.df_schedule = df_fb
+            except (ValueError, KeyError): pass
 
     if _doi_ngay: st.rerun()
     st.toast("🔄 Dữ liệu ngày này vừa được một phiên khác cập nhật.")
@@ -1678,11 +1782,10 @@ st.markdown(f"""
 if 'admin_save_msg' in st.session_state:
     _save_msg = st.session_state.pop('admin_save_msg')
     _c_ok = st.session_state.pop('admin_cloud_ok', None)
-    _c_err = st.session_state.pop('admin_cloud_err', "")
-    if USE_GSHEETS and _c_ok is True:
-        st.success(f"{_save_msg} ☁️ Đã đồng bộ lên Google Sheets (không bị mất khi khởi động lại).")
-    elif USE_GSHEETS and _c_ok is False:
-        st.warning(f"{_save_msg} ⚠️ Chưa đồng bộ được lên Google Sheets: {_c_err}")
+    if _c_ok is True:
+        st.success(f"{_save_msg} ☁️ Đã lưu lên Neon.")
+    elif _c_ok is False:
+        st.warning(f"{_save_msg} ⚠️ Chưa lưu được lên Neon, vui lòng bấm lưu lại sau ít phút.")
     else:
         st.success(_save_msg)
 
@@ -1692,14 +1795,18 @@ if st.session_state.is_admin:
         tab_tt, tab_may, tab_rule, tab_tk = st.tabs([
             "🩺 Thông số Thủ thuật & Thời gian",
             "🎛️ Số lượng Máy",
-            "⏱️ Quy tắc Xếp lịch & Mật khẩu Admin",
+            "⏱️ Quy tắc Xếp lịch",
             "👥 Tài khoản người dùng"
         ])
 
         with tab_tk:
             if 'tk_msg' in st.session_state: st.success(st.session_state.pop('tk_msg'))
-            st.caption("Người có tài khoản được chỉnh giờ từng thủ thuật; mọi lần xếp lịch và chỉnh giờ đều ghi tên họ vào nhật ký. "
-                       "Mật khẩu ban đầu **trùng với tên tài khoản**. App chỉ lưu mật khẩu đã mã hóa một chiều nên admin không xem được, chỉ đặt lại được.")
+            _sl = None
+            try: _sl = KHO.doc_cau_hinh('sao_luu_xong') if KHO and CO_SHEET else None
+            except Exception: pass
+            if _sl: st.caption(f"🗂️ Bản sao lưu gần nhất trên Google Sheets: {_sl}")
+            st.caption("Phải có tài khoản mới vào được app; mọi lần xếp lịch và chỉnh giờ đều ghi tên người làm vào nhật ký. "
+                       "Mật khẩu ban đầu **trùng với tên tài khoản**, lần đăng nhập đầu tiên app bắt buộc đổi. App chỉ lưu mật khẩu đã mã hóa một chiều nên admin không xem được, chỉ đặt lại được.")
             col_tk1, col_tk2 = st.columns([1, 1.6])
             with col_tk1:
                 with st.form("form_tao_tk", clear_on_submit=True):
@@ -1710,7 +1817,7 @@ if st.session_state.is_admin:
                         def _tao(users):
                             if not re.fullmatch(r'[a-z0-9._-]{3,30}', tk_moi): return "Tên tài khoản cần 3–30 ký tự, chỉ gồm chữ không dấu, số và . _ -"
                             if not tk_ten: return "Vui lòng nhập họ và tên!"
-                            if tk_moi in users or tk_moi == admin_cfg['admin_user'].lower(): return f"Tài khoản '{tk_moi}' đã tồn tại!"
+                            if tk_moi in users or tk_moi == doc_tai_khoan()['admin']['tk'].lower(): return f"Tài khoản '{tk_moi}' đã tồn tại!"
                             users[tk_moi] = {'ten': tk_ten, 'khoa': False, 'tao_luc': now_vn().isoformat(timespec='seconds')}
                             dat_mat_khau(users[tk_moi], tk_moi, True)
                         loi_tk = sua_tai_khoan(_tao)
@@ -1882,9 +1989,6 @@ if st.session_state.is_admin:
 
             if col_rb2.button("🔄 Khôi phục thông số chuẩn", type="secondary", use_container_width=True, key="admin_reset_all"):
                 reset_cfg = {
-                    "admin_user": admin_cfg.get("admin_user", "admin"),
-                    "admin_password_hash": admin_cfg.get("admin_password_hash", "240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9"),
-                    "is_default_pw": admin_cfg.get("is_default_pw", True),
                     "rules": dict(DEFAULT_RULES),
                     "machine_defaults": dict(DEFAULT_MACHINE_CAPS),
                     "thong_so": list(DEFAULT_THONGSO_ROWS),
@@ -1899,27 +2003,7 @@ if st.session_state.is_admin:
                 st.session_state.admin_save_msg = "✅ Đã khôi phục toàn bộ thông số thủ thuật, máy móc và quy tắc thời gian về chuẩn mặc định."
                 st.rerun()
 
-            st.divider()
-            st.markdown("**🔑 Đổi mật khẩu Admin**")
-            with st.form("admin_change_pw_form"):
-                c_pw1, c_pw2, c_pw3 = st.columns(3)
-                old_pw = c_pw1.text_input("Mật khẩu hiện tại", type="password", key="adm_old_pw")
-                new_pw = c_pw2.text_input("Mật khẩu mới", type="password", key="adm_new_pw")
-                cnf_pw = c_pw3.text_input("Xác nhận mật khẩu mới", type="password", key="adm_cnf_pw")
-                if st.form_submit_button("Cập nhật mật khẩu", type="secondary"):
-                    if not verify_admin_login(admin_cfg.get("admin_user", "admin"), old_pw):
-                        st.error("Mật khẩu hiện tại không đúng!")
-                    elif len(new_pw) < 4:
-                        st.error("Mật khẩu mới cần ít nhất 4 ký tự!")
-                    elif new_pw != cnf_pw:
-                        st.error("Xác nhận mật khẩu chưa khớp!")
-                    else:
-                        new_cfg = dict(admin_cfg)
-                        new_cfg["admin_password_hash"] = hash_password(new_pw)
-                        new_cfg["is_default_pw"] = False
-                        save_admin_config(new_cfg, sync_excel=False)
-                        st.session_state.admin_cfg = new_cfg
-                        st.success("✅ Đã đổi mật khẩu Admin thành công!")
+            st.caption("🔑 Đổi mật khẩu admin: bấm vào tên tài khoản ở góc trên bên phải, mục **Đổi mật khẩu**.")
 else:
     with st.expander("📋 Tra cứu nhanh Danh mục Thủ thuật & Quy tắc Thời gian"):
         df_ro = df_thongso.copy()
@@ -1934,7 +2018,7 @@ else:
         ).reset_index(drop=True)
         df_ro_view.insert(0, 'STT', range(1, len(df_ro_view) + 1))
         st.dataframe(df_ro_view, hide_index=True, use_container_width=True)
-        st.caption(f"ℹ️ Quy tắc: Khám bệnh **{TG_KHAM}p** · Làm thủ thuật sau khám bệnh **{TG_SAU_KHAM}p** · Giãn cách chuyển lượt **{TG_BUFFER}p**. Đăng nhập bằng tài khoản **Admin** ở góc trên hoặc thanh bên để thay đổi thông số này.")
+        st.caption(f"ℹ️ Quy tắc: Khám bệnh **{TG_KHAM}p** · Làm thủ thuật sau khám bệnh **{TG_SAU_KHAM}p** · Giãn cách chuyển lượt **{TG_BUFFER}p**. Chỉ tài khoản **Admin** được thay đổi các thông số này.")
 
 # ==========================================
 # KHU VỰC 1: QUẢN LÝ NHÂN SỰ (MENU XỔ XUỐNG)
@@ -2092,24 +2176,19 @@ def list_saved_bn_dates():
                 with open(f, 'r', encoding='utf-8') as fh: n = len(json.load(fh))
                 if n > 0: result[m.group(1)] = n
             except: pass
-    if USE_GSHEETS:
-        try:
-            df_all = conn.read(worksheet="BenhNhan", ttl=0)
-            if not df_all.empty and 'Date' in df_all.columns:
-                for d, n in df_all.dropna(subset=['Date']).groupby('Date').size().items():
-                    d = str(d)[:10]
-                    if d != date_str and d not in result: result[d] = int(n)
-        except: pass
+    if KHO:
+        try: result.update({d: n for d, n in KHO.ngay_co_bn().items() if d != date_str})
+        except Exception: pass
     return dict(sorted(result.items(), reverse=True))
 
 def load_bn_of_date(d):
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(d)):
         return []
-    p = f"bn_{d}.json"
-    if os.path.exists(p):
-        with open(p, 'r', encoding='utf-8') as fh: return sanitize_bn_list(json.load(fh))
-    db = get_data_from_db("BenhNhan", d)
-    return sanitize_bn_list(db.to_dict('records')) if db is not None else []
+    nd = None
+    if KHO:
+        try: nd = KHO.doc_mot('bn', d)
+        except Exception: pass
+    return sanitize_bn_list(json.loads(nd) if nd else doc_json_file(f"bn_{d}.json", []))
 
 def parse_import_excel(uploaded):
     xls = pd.ExcelFile(uploaded)
@@ -2560,10 +2639,6 @@ def mo_ta_loi(loi, bc):
         kq.append(f"❌ **{bc.bn[ma]['ten']}**: Chưa xếp {len(ds)} thủ thuật ({', '.join(ds)}) vì chưa có giờ khám.")
     return kq
 
-def ten_nguoi_dung():
-    nd = st.session_state.nguoi_dung
-    return nd['ten'] if nd else 'Không đăng nhập'
-
 def tien_hanh_xep(lam_moi):
     bc = tao_boi_canh()
     cu = lich_sang_luot(st.session_state.get('df_schedule'), bc)
@@ -2635,7 +2710,7 @@ with st.container(border=True, key="sec_block_03"):
         bc_ht = tao_boi_canh()
         luot_ht = lich_sang_luot(df_schedule, bc_ht)
         if os.path.exists(file_ngay('sched', date_str)):
-            _lan = next((d for d in doc_nhat_ky(ttl=600)[0] if d.get('Ngay_Lich') == date_str and d.get('Hanh_Dong') in HANH_DONG_LICH), None)
+            _lan = next((d for d in doc_nhat_ky(ttl=600) if d.get('Ngay_Lich') == date_str and d.get('Hanh_Dong') in HANH_DONG_LICH), None)
             st.caption(f"📅 Lịch ngày **{selected_date.strftime('%d/%m/%Y')}**" + (f" · cập nhật gần nhất lúc {_lan['Thoi_Gian'][11:16]} ngày {_lan['Thoi_Gian'][8:10]}/{_lan['Thoi_Gian'][5:7]} bởi **{_lan['Nguoi_Dung']}**" if _lan else ""))
         else:
             st.info("📅 Lịch bên dưới được chép từ ngày làm việc trước. Bấm **Tiến hành xếp lịch** để áp dụng cho ngày này.")
@@ -2653,11 +2728,9 @@ with st.container(border=True, key="sec_block_03"):
             st.error(f"⚠️ Lịch đang có {len(xung_dot)} xung đột")
             for x in xung_dot[:8]: st.markdown(f"- {x}")
             if len(xung_dot) > 8: st.caption(f"... và {len(xung_dot) - 8} xung đột khác.")
-            if st.session_state.nguoi_dung:
-                if st.button("💡 Gợi ý cách xử lý các xung đột này"):
-                    st.session_state.nhap_chinh = {'rev': st.session_state.sched_rev, 'khoa': None}
-                    st.rerun()
-            else: st.caption("Bấm **Tiến hành xếp lịch** để app tự dời các lượt bị vướng, hoặc đăng nhập để chỉnh từng lượt.")
+            if st.button("💡 Gợi ý cách xử lý các xung đột này"):
+                st.session_state.nhap_chinh = {'rev': st.session_state.sched_rev, 'khoa': None}
+                st.rerun()
         _luu_y = [f"**{l.ten_bn}** – {l.viec} lúc {xl.gio(l.bd)}: {c}" for l in sorted(luot_ht, key=lambda l: l.bd) if l.khoa in _can for c in xl.canh_bao_rieng(bc_ht, l)]
         if _luu_y:
             with st.expander(f"⏰ {len(_luu_y)} lượt cần xem lại (ngoài giờ làm việc, sau giờ ra viện...)"):
@@ -2739,7 +2812,7 @@ with st.container(border=True, key="sec_block_03"):
             st.download_button("📥 TẢI XUỐNG FILE EXCEL LỊCH PHÂN CÔNG", data=buffer.getvalue(), file_name=f"Lich_YHCT_{selected_date.strftime('%d%m%Y')}.xlsx", type="primary")
 
 # ==========================================
-# CHỈNH GIỜ TỪNG THỦ THUẬT (CẦN ĐĂNG NHẬP)
+# CHỈNH GIỜ TỪNG THỦ THUẬT
 # ==========================================
 def mo_ta_doi(cu, moi):
     s = f"{cu.ten_bn} – {cu.viec}: {xl.gio(cu.bd)} → {xl.gio(moi.bd)}"
@@ -2764,9 +2837,7 @@ def luu_chinh_gio(bc, goc, thay, ghim, cach):
     st.session_state.ket_qua_xep = f"Đã lưu {len(dong)} thay đổi" + (f", còn {con} xung đột cần xử lý." if con else ", lịch không có xung đột.")
     ghi_nhat_ky("Chỉnh giờ" if ghim else "Xử lý xung đột", (f"[{cach}] " if cach else "") + (" ⇒ kéo theo: " if ghim else "; ").join([dong[0], "; ".join(dong[1:])] if dong[1:] else dong), date_str)
 
-if df_schedule_ready and not st.session_state.nguoi_dung:
-    st.caption("🔐 Đăng nhập bằng tài khoản được admin cấp để chỉnh giờ từng thủ thuật.")
-elif df_schedule_ready:
+if df_schedule_ready:
     with st.container(border=True, key="sec_block_edit"):
         section_header("✍️", "CHỈNH GIỜ THỦ THUẬT", ten_nguoi_dung(), "#DB2777", accent="pink")
         _nhan_nv = {c: f"{ten_nv_dict.get(c, c)} ({c})" for c in bs_list + ktv_list}
@@ -3060,24 +3131,113 @@ with st.container(border=True, key="sec_block_05"):
                 st.rerun()
 
 # ==========================================
-# KHU VỰC 6: NHẬT KÝ (CẦN ĐĂNG NHẬP)
+# KHU VỰC 6: NHẬT KÝ
 # ==========================================
-if st.session_state.nguoi_dung:
-    with st.container(border=True, key="sec_block_06"):
-        section_header("06", "NHẬT KÝ XẾP LỊCH", f"Lưu {DATA_RETENTION_DAYS} ngày", "#475569", accent="slate")
-        if st.toggle("📜 Hiện nhật ký", key="hien_nhat_ky"):
-            nk, _ = doc_nhat_ky()
-            col_nk1, col_nk2 = st.columns(2)
-            nk_ngay = col_nk1.radio("Phạm vi", [f"Lịch ngày {selected_date.strftime('%d/%m/%Y')}", "Tất cả"], horizontal=True, key="nk_ngay")
-            nk_ai = col_nk2.selectbox("Người thực hiện", ["Tất cả"] + sorted({d['Nguoi_Dung'] for d in nk}), key="nk_ai")
-            nk = [d for d in nk if (nk_ngay == "Tất cả" or d.get('Ngay_Lich') == date_str) and nk_ai in ("Tất cả", d['Nguoi_Dung'])]
-            if nk:
-                _ngay_vn = lambda s: f"{s[8:10]}/{s[5:7]}/{s[:4]}" if s else ""
-                st.dataframe(pd.DataFrame([{
-                    'Thời gian': f"{_ngay_vn(d['Thoi_Gian'])} {d['Thoi_Gian'][11:]}", 'Người thực hiện': d['Nguoi_Dung'], 'Tài khoản': d.get('Tai_Khoan', ''),
-                    'Hành động': d['Hanh_Dong'], 'Lịch ngày': _ngay_vn(d.get('Ngay_Lich', '')), 'Chi tiết': d.get('Chi_Tiet', '')
-                } for d in nk]), hide_index=True, use_container_width=True, column_config={'Chi tiết': st.column_config.TextColumn(width="large")})
-            else: st.info("Chưa có ghi nhận nào trong phạm vi này.")
+with st.container(border=True, key="sec_block_06"):
+    section_header("06", "NHẬT KÝ XẾP LỊCH", f"Lưu {DATA_RETENTION_DAYS} ngày", "#475569", accent="slate")
+    if st.toggle("📜 Hiện nhật ký", key="hien_nhat_ky"):
+        nk = doc_nhat_ky()
+        col_nk1, col_nk2 = st.columns(2)
+        nk_ngay = col_nk1.radio("Phạm vi", [f"Lịch ngày {selected_date.strftime('%d/%m/%Y')}", "Tất cả"], horizontal=True, key="nk_ngay")
+        nk_ai = col_nk2.selectbox("Người thực hiện", ["Tất cả"] + sorted({d['Nguoi_Dung'] for d in nk}), key="nk_ai")
+        nk = [d for d in nk if (nk_ngay == "Tất cả" or d.get('Ngay_Lich') == date_str) and nk_ai in ("Tất cả", d['Nguoi_Dung'])]
+        if nk:
+            _ngay_vn = lambda s: f"{s[8:10]}/{s[5:7]}/{s[:4]}" if s else ""
+            st.dataframe(pd.DataFrame([{
+                'Thời gian': f"{_ngay_vn(d['Thoi_Gian'])} {d['Thoi_Gian'][11:]}", 'Người thực hiện': d['Nguoi_Dung'], 'Tài khoản': d.get('Tai_Khoan', ''),
+                'Hành động': d['Hanh_Dong'], 'Lịch ngày': _ngay_vn(d.get('Ngay_Lich', '')), 'Chi tiết': d.get('Chi_Tiet', '')
+            } for d in nk]), hide_index=True, use_container_width=True, column_config={'Chi tiết': st.column_config.TextColumn(width="large")})
+        else: st.info("Chưa có ghi nhận nào trong phạm vi này.")
+
+# ==========================================
+# KHU VỰC 7: THỐNG KÊ THÁNG
+# ==========================================
+@st.cache_data(ttl=120, show_spinner=False)
+def doc_thong_ke(thang, _ban):
+    """{ngày: số liệu} của tháng YYYY-MM."""
+    if KHO: return KHO.doc_tk(thang)
+    return {f[3:13]: doc_json_file(f) for f in sorted(os.listdir()) if re.fullmatch(rf'tk_{thang}-\d{{2}}\.json', f)}
+
+def bang_thong_ke(tk):
+    """Các bảng số liệu của một tháng, dựng từ lịch đã xếp."""
+    luot = pd.DataFrame([[ngay, *l] for ngay, d in tk.items() for l in d['luot']], columns=['Ngay', 'Ma', 'Ten', 'Viec', 'Luot', 'Phut', 'TC'])
+    luot['Kham'] = luot['Luot'].where(luot['Viec'] == xl.KHAM, 0)
+    luot['TT'] = luot['Luot'] - luot['Kham']
+    ten = luot.drop_duplicates('Ma', keep='last').set_index('Ma')['Ten']
+    gio_tron = lambda c: (c / 60).round(1)
+    ng = luot.groupby('Ngay')[['Kham', 'TT', 'TC']].sum()
+    theo_ngay = pd.DataFrame({
+        'Ngày': [f"{d[8:]}/{d[5:7]}" for d in ng.index], 'Thứ': [WEEKDAY_VN[datetime.strptime(d, "%Y-%m-%d").weekday()] for d in ng.index],
+        'Số BN': [len(tk[d]['bn']) for d in ng.index], 'Lượt khám': ng['Kham'].values, 'Lượt thủ thuật': ng['TT'].values, 'Giờ tăng ca': gio_tron(ng['TC']).values})
+    nv = luot.groupby('Ma').agg(Ngay=('Ngay', 'nunique'), Kham=('Kham', 'sum'), TT=('TT', 'sum'), Phut=('Phut', 'sum'), TC=('TC', 'sum')).sort_values('Phut', ascending=False)
+    nhan_vien = pd.DataFrame({
+        'Nhân viên': [ten[m] for m in nv.index], 'Mã': nv.index, 'Số ngày': nv['Ngay'].values, 'Lượt khám': nv['Kham'].values, 'Lượt thủ thuật': nv['TT'].values,
+        'Giờ thao tác': gio_tron(nv['Phut']).values, 'Trong đó tăng ca (giờ)': gio_tron(nv['TC']).values})
+    chi_tt = luot[luot['Viec'] != xl.KHAM]
+    tt = chi_tt.groupby('Viec').agg(Luot=('Luot', 'sum'), Phut=('Phut', 'sum')).sort_values('Luot', ascending=False)
+    thu_thuat = pd.DataFrame({'Thủ thuật': tt.index, 'Số lượt': tt['Luot'].values, 'Tỷ lệ (%)': (tt['Luot'] / max(1, tt['Luot'].sum()) * 100).round(1).values, 'Giờ thao tác': gio_tron(tt['Phut']).values})
+    cheo = chi_tt.pivot_table(index='Viec', columns='Ma', values='Luot', aggfunc='sum', fill_value=0)
+    cheo = cheo.reindex(index=tt.index, columns=[m for m in nv.index if m in cheo.columns]).rename(columns=ten.to_dict() if ten.is_unique else {})
+    cheo = cheo.reset_index().rename(columns={'Viec': 'Thủ thuật'})
+    phut_hc = sum(xl.phut(b) - xl.phut(a) for a, b in HC_RANGES)
+    may = {}
+    for d in tk.values():
+        for m, (so_luot, phut, so_may) in d['may'].items():
+            x = may.setdefault(m, [0, 0, 0]); x[0] += so_luot; x[1] += phut; x[2] += so_may * phut_hc
+    may = pd.DataFrame([{'Máy': m, 'Số lượt': a, 'Giờ chạy': round(b / 60, 1), 'Công suất (%)': round(b / c * 100, 1) if c else None}
+                        for m, (a, b, c) in sorted(may.items(), key=lambda x: -x[1][1])], columns=['Máy', 'Số lượt', 'Giờ chạy', 'Công suất (%)'])
+    return {'Theo ngày': theo_ngay, 'Nhân viên': nhan_vien, 'Thủ thuật': thu_thuat, 'Nhân viên x thủ thuật': cheo, 'Máy': may}
+
+def ve_cot(df, x, y, ngang=False):
+    fig = px.bar(df, x=y if ngang else x, y=x if ngang else y, orientation='h' if ngang else 'v', color_discrete_sequence=['#0D9488'])
+    fig.update_traces(marker_cornerradius=4, hovertemplate=f"<b>%{{{'y' if ngang else 'x'}}}</b><br>{y}: %{{{'x' if ngang else 'y'}}}<extra></extra>")
+    fig.update_layout(font=dict(family="Be Vietnam Pro, sans-serif", color="#475569"), bargap=0.35, height=max(220, 34 * len(df) + 60) if ngang else 280,
+                      plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF", margin=dict(l=10, r=10, t=10, b=10), showlegend=False)
+    fig.update_xaxes(title="", gridcolor="#E2E8F0", showgrid=ngang, type='linear' if ngang else 'category')
+    fig.update_yaxes(title="", gridcolor="#E2E8F0", showgrid=not ngang, autorange="reversed" if ngang else None)
+    return fig
+
+with st.container(border=True, key="sec_block_07"):
+    section_header("07", "THỐNG KÊ THÁNG", "Theo lịch đã xếp", "#0D9488", accent="teal")
+    if st.toggle("📊 Hiện thống kê", key="hien_thong_ke"):
+        _thang_nay = date_str[:7]
+        try:
+            _cac_thang = KHO.thang_co_tk() if KHO else [f[3:10] for f in os.listdir() if re.fullmatch(r'tk_\d{4}-\d{2}-\d{2}\.json', f)]
+            _cac_thang = sorted({*_cac_thang, _thang_nay}, reverse=True)
+            tk_thang = st.selectbox("Tháng", options=_cac_thang, index=_cac_thang.index(_thang_nay), format_func=lambda t: f"Tháng {t[5:]}/{t[:4]}", key=f"tk_thang_{_thang_nay}")
+            so_lieu = doc_thong_ke(tk_thang, st.session_state.get('sched_rev', 0)) if tk_thang else {}
+        except Exception:
+            so_lieu = None
+            st.error("Chưa đọc được số liệu từ Neon, vui lòng thử lại sau ít phút.")
+        if so_lieu:
+            bang_tk = bang_thong_ke(so_lieu)
+            _bn, _nv, _so_ngay = bang_tk['Theo ngày'], bang_tk['Nhân viên'], len(so_lieu)
+            _tt = int(_bn['Lượt thủ thuật'].sum())
+            _so_vn = lambda v: f"{v:,.0f}".replace(",", ".")
+            for _cot, (_nhan, _gt, _phu) in zip(st.columns(5), (
+                    ("Ngày có lịch", _so_vn(_so_ngay), None), ("Bệnh nhân", _so_vn(len({m for d in so_lieu.values() for m in d['bn']})), "Số BN khác nhau trong tháng, đếm theo mã BN"),
+                    ("Lượt thủ thuật", _so_vn(_tt), f"Trung bình {_tt / _so_ngay:.0f} lượt mỗi ngày"), ("Lượt khám", _so_vn(int(_bn['Lượt khám'].sum())), None),
+                    ("Giờ tăng ca", f"{_nv['Trong đó tăng ca (giờ)'].sum():.1f}".replace(".", ","), "Tổng giờ thao tác nằm ngoài ca của các nhân viên có tăng ca"))):
+                _cot.metric(_nhan, _gt, help=_phu)
+            for _tab, (_ten, _df) in zip(st.tabs(list(bang_tk)), bang_tk.items()):
+                with _tab:
+                    if _ten == 'Theo ngày':
+                        st.markdown("**Lượt thủ thuật mỗi ngày**")
+                        st.plotly_chart(ve_cot(_df, 'Ngày', 'Lượt thủ thuật'), use_container_width=True, key="tk_ngay")
+                    elif _ten == 'Nhân viên':
+                        st.markdown("**Giờ thao tác của từng người**")
+                        st.plotly_chart(ve_cot(_df, 'Nhân viên', 'Giờ thao tác', True), use_container_width=True, key="tk_nv")
+                    elif _ten == 'Máy':
+                        st.caption("Công suất = thời gian máy đang gắn cho BN so với giờ hành chính của số máy hoạt động trong các ngày có dùng máy đó. Vượt 100% nghĩa là máy còn chạy ngoài giờ hành chính.")
+                    st.dataframe(_df, hide_index=True, use_container_width=True, column_config={
+                        'Công suất (%)': st.column_config.ProgressColumn("Công suất", min_value=0, max_value=100, format="%.1f%%")} if _ten == 'Máy' else None)
+            _bo_tk = io.BytesIO()
+            with pd.ExcelWriter(_bo_tk, engine='openpyxl') as _w:
+                for _ten, _df in bang_tk.items():
+                    _df.map(lambda v: safe_excel_cell(v) if isinstance(v, str) else v).rename(columns=safe_excel_cell).to_excel(_w, index=False, sheet_name=_ten)
+            st.download_button("📥 Tải thống kê (Excel)", data=_bo_tk.getvalue(), file_name=f"ThongKe_YHCT_{tk_thang[5:]}{tk_thang[:4]}.xlsx")
+            st.caption(f"Số liệu tính theo lịch đã xếp trong app, không phải số lượt thực tế đã làm. Lưu {THANG_GIU_THONG_KE} tháng, chỉ gồm mã BN, không có tên.")
+        elif so_lieu is not None: st.info("Tháng này chưa có lịch nào được xếp.")
 
 _footer_logo_html = f"<img src='{_LOGO_DATA_URI}' alt='reTIME' style='width:20px;height:20px;vertical-align:middle;margin-right:8px;border-radius:4px;'>" if _LOGO_DATA_URI else ""
 st.markdown(f"""
@@ -3085,3 +3245,4 @@ st.markdown(f"""
     {_footer_logo_html}XÂY DỰNG BỞI <span style='color: #0284C7;'>BS. MAI HUỲNH NGỌC TÂN</span> — <span style='color: #7C3AED;'>BS. LÊ UYÊN PHƯƠNG VY</span>
 </div>
 """, unsafe_allow_html=True)
+st.session_state.pop('cookie', None)      # lượt chạy đã xong trọn vẹn, trình duyệt đã nhận cookie
