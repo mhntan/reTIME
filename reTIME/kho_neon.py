@@ -217,6 +217,11 @@ def chuyen_tu_sheet(kho, doc, tu_ngay, tao_tai_khoan):
     return kho._lam(viec)
 
 
+def _o_sheet(v):
+    """Chữ bắt đầu bằng = + - @ phải là chữ, không để Google Sheets chạy như công thức."""
+    return "'" + v if isinstance(v, str) and len(v) > 1 and v[0] in '=+-@' else v
+
+
 def bang_sao_luu(kho):
     """{tên trang: DataFrame} gồm toàn bộ dữ liệu đang có, cùng dạng với Google Sheets trước đây."""
     kq = {}
@@ -225,9 +230,11 @@ def bang_sao_luu(kho):
         for ngay, nd in kho.tat_ca(loai):
             df = pd.read_csv(io.StringIO(nd)) if loai in ('ns', 'may') else pd.DataFrame(json.loads(nd))
             if not df.empty: phan.append(df.assign(Date=ngay))
-        if phan: kq[ten] = pd.concat(phan, ignore_index=True)
-    ch = [{'Khoa': k, 'Config_JSON': _json(kho.doc_cau_hinh(k))} for k in ('he_thong', 'tai_khoan')]
-    kq['HeThong'] = pd.DataFrame(ch)
+        if phan: kq[ten] = pd.concat(phan, ignore_index=True).map(_o_sheet)
+    tk = kho.doc_cau_hinh('tai_khoan') or {'admin': {}, 'users': {}}
+    for u in (tk['admin'], *tk['users'].values()):      # không chép mã băm mật khẩu ra ngoài
+        for k in ('mat_khau', 'phien'): u.pop(k, None)
+    kq['HeThong'] = pd.DataFrame([{'Khoa': k, 'Config_JSON': _json(d)} for k, d in (('he_thong', kho.doc_cau_hinh('he_thong')), ('tai_khoan', tk))])
     tk = [{'Date': ngay, 'Config_JSON': nd} for ngay, nd in kho.tat_ca('tk')]
     if tk: kq['ThongKe'] = pd.DataFrame(tk)
     return kq

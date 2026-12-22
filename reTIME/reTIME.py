@@ -54,213 +54,134 @@ try:
 except Exception:
     pass
 
-_PWA_LOGO_JS = json.dumps(_LOGO_DATA_URI)
-components.html(f"""
+components.html(r"""
 <script>
-(function() {{
-    const pWin = window.parent;
-    const pDoc = pWin.document;
-    const logoDataUri = {_PWA_LOGO_JS};
+(function() {
+    const pWin = window.parent, pDoc = pWin.document;
 
-    // 1. Inject favicon, Apple Touch Icon & PWA manifest from logoreTIME.ico
-    function upsertLink(id, rel, href, extraAttrs) {{
-        let el = pDoc.getElementById(id);
-        if (!el) {{
-            el = pDoc.createElement('link');
-            el.id = id;
-            pDoc.head.appendChild(el);
-        }}
-        el.rel = rel;
-        el.href = href;
-        if (extraAttrs) {{
-            Object.entries(extraAttrs).forEach(([k, v]) => el.setAttribute(k, v));
-        }}
-    }}
-    function upsertMeta(id, name, content) {{
-        let el = pDoc.getElementById(id);
-        if (!el) {{
-            el = pDoc.createElement('meta');
-            el.id = id;
-            el.name = name;
-            pDoc.head.appendChild(el);
-        }}
-        el.content = content;
-    }}
-
-    const staticBase = (
-        (pWin.location.pathname && pWin.location.pathname.includes('/~/+/')) ||
-        (pWin.location.hostname && pWin.location.hostname.endsWith('.streamlit.app'))
-    ) ? '/~/+/app/static' : '/app/static';
-
-    upsertLink('retime-pwa-manifest', 'manifest', staticBase + '/manifest.json');
-    upsertLink('retime-favicon', 'icon', staticBase + '/favicon.png', {{ type: 'image/png', sizes: '48x48' }});
-    upsertLink('retime-shortcut-icon', 'shortcut icon', staticBase + '/favicon.png');
-    upsertLink('retime-apple-icon', 'apple-touch-icon', staticBase + '/apple-touch-icon.png', {{ sizes: '180x180' }});
-    upsertMeta('retime-meta-capable', 'apple-mobile-web-app-capable', 'yes');
-    upsertMeta('retime-meta-mob-capable', 'mobile-web-app-capable', 'yes');
-    upsertMeta('retime-meta-title', 'apple-mobile-web-app-title', 'reTIME');
-    upsertMeta('retime-meta-status', 'apple-mobile-web-app-status-bar-style', 'default');
-    upsertMeta('retime-meta-theme', 'theme-color', '#0284C7');
-
-    // 2. Enter-to-Tab keyboard navigation
-    if (!pDoc.getElementById('enter-to-tab-script')) {{
+    // 1. Enter chuyển sang ô kế tiếp
+    if (!pDoc.getElementById('enter-to-tab-script')) {
         const script = pDoc.createElement('script');
         script.id = 'enter-to-tab-script';
         script.innerHTML = `
-            document.addEventListener('keydown', function(e) {{
-                if (e.key === 'Enter') {{
+            document.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') {
                     const active = document.activeElement;
                     if (active && active.tagName === 'BUTTON') return;
                     if (active && active.getAttribute('autocomplete') === 'current-password') return;
-                    if (active && active.tagName === 'INPUT' && active.getAttribute('role') !== 'combobox') {{
+                    if (active && active.tagName === 'INPUT' && active.getAttribute('role') !== 'combobox') {
                         e.preventDefault();
                         e.stopPropagation();
                         const elements = Array.from(document.querySelectorAll('input:not([disabled]), div[data-baseweb="select"] input, button:not([disabled])'));
                         const index = elements.indexOf(active);
-                        if (index > -1 && index < elements.length - 1) {{
+                        if (index > -1 && index < elements.length - 1) {
                             elements[index + 1].focus();
-                        }}
-                    }}
-                }}
-            }}, true);
+                        }
+                    }
+                }
+            }, true);
         `;
         pDoc.head.appendChild(script);
-    }}
+    }
 
-    // 3. PWA Install detection, prompt & instructions modal
-    pWin.__retimeIsStandalone = function() {{
-        return (
-            (pWin.matchMedia && (
-                pWin.matchMedia('(display-mode: standalone)').matches ||
-                pWin.matchMedia('(display-mode: fullscreen)').matches ||
-                pWin.matchMedia('(display-mode: minimal-ui)').matches
-            )) ||
-            pWin.navigator.standalone === true ||
-            (pDoc.referrer && pDoc.referrer.startsWith('android-app://')) ||
-            pWin.__retimeAppInstalled === true
-        );
-    }};
+    // 2. Cài đặt app. Trên Streamlit Cloud app nằm trong khung con, còn trình duyệt chỉ xét trang ngoài cùng khi cho cài,
+    //    nên phần này chạy ở trang ngoài cùng (cùng tên miền).
+    let ngoai = pWin;
+    try { if (window.top.document) ngoai = window.top; } catch (e) {}
+    const goc = (pWin.location.pathname.includes('/~/+/') || pWin.location.hostname.endsWith('.streamlit.app')) ? '/~/+/app/static' : '/app/static';
 
-    pWin.__retimeShowInstallModal = function() {{
-        const existing = pDoc.getElementById('retime-pwa-modal-overlay');
-        if (existing) existing.remove();
+    function chayOTrangNgoai(goc) {
+        const W = window, D = document, S = W.__retimeCaiDat = { moi: null, xong: false, docs: [], cho: null };
+        function dat(the, chon, thuoc) {
+            const cu = Array.from(D.head.querySelectorAll(the + chon)), el = cu.shift() || D.createElement(the);
+            cu.forEach(x => x.remove());
+            Object.entries(thuoc).forEach(([k, v]) => el.setAttribute(k, v));
+            if (!el.parentNode) D.head.appendChild(el);
+        }
+        dat('link', '[rel="manifest"]', { rel: 'manifest', href: goc + '/manifest.json' });
+        dat('link', '[rel="apple-touch-icon"]', { rel: 'apple-touch-icon', href: goc + '/apple-touch-icon.png', sizes: '180x180' });
+        [['mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-title', 'reTIME'],
+         ['apple-mobile-web-app-status-bar-style', 'default'], ['theme-color', '#0284C7']].forEach(([n, c]) => dat('meta', '[name="' + n + '"]', { name: n, content: c }));
 
-        const ua = (pWin.navigator.userAgent || '').toLowerCase();
-        const isIOS = /iphone|ipad|ipod/.test(ua) || (pWin.navigator.platform === 'MacIntel' && pWin.navigator.maxTouchPoints > 1);
-        const isAndroid = /android/.test(ua);
+        const ua = navigator.userAgent, android = /android/i.test(ua);
+        const ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const trongApp = /zalo|fban|fbav|fb_iab|instagram|line\/|micromessenger|; wv\)/i.test(ua);
+        const daMoRieng = () => S.xong || navigator.standalone === true || ['standalone', 'fullscreen', 'minimal-ui'].some(m => W.matchMedia('(display-mode: ' + m + ')').matches);
 
-        let stepsHtml = '';
-        if (isIOS) {{
-            stepsHtml = `
-                <ol style="margin:10px 0 0 18px;padding:0;line-height:1.7;color:#334155;font-size:0.92rem;">
-                    <li>Bấm biểu tượng <b>Chia sẻ (Share ⬆️)</b> ở thanh dưới cùng trình duyệt Safari.</li>
-                    <li>Cuộn xuống và chọn <b>"Thêm vào MH chính" (Add to Home Screen)</b>.</li>
-                    <li>Bấm <b>"Thêm" (Add)</b> ở góc trên bên phải. Sau đó mở <b>reTIME</b> trực tiếp từ màn hình chính!</li>
-                </ol>`;
-        }} else if (isAndroid) {{
-            stepsHtml = `
-                <ol style="margin:10px 0 0 18px;padding:0;line-height:1.7;color:#334155;font-size:0.92rem;">
-                    <li>Bấm biểu tượng menu <b>⋮</b> ở góc trên bên phải trình duyệt Chrome/Edge.</li>
-                    <li>Chọn <b>"Cài đặt ứng dụng"</b> hoặc <b>"Thêm vào màn hình chính"</b>.</li>
-                    <li>Bấm <b>"Cài đặt"</b> để tạo biểu tượng <b>reTIME</b> trên màn hình điện thoại.</li>
-                </ol>`;
-        }} else {{
-            stepsHtml = `
-                <ol style="margin:10px 0 0 18px;padding:0;line-height:1.7;color:#334155;font-size:0.92rem;">
-                    <li>Bấm biểu tượng <b>Cài đặt (⊕ / màn hình có mũi tên)</b> ở phía bên phải thanh địa chỉ Chrome/Edge.</li>
-                    <li>Hoặc bấm menu <b>⋮</b> → <b>Truyền, lưu và chia sẻ</b> → <b>Cài đặt trang dưới dạng ứng dụng</b>.</li>
-                    <li>Bấm <b>"Cài đặt"</b> để mở <b>reTIME</b> như ứng dụng độc lập trên máy tính.</li>
-                </ol>`;
-        }}
-
-        const iconHtml = logoDataUri
-            ? `<img src="${{logoDataUri}}" alt="reTIME" style="width:44px;height:44px;border-radius:10px;object-fit:contain;box-shadow:0 2px 8px rgba(2,132,199,0.2);">`
-            : '';
-
-        const overlay = pDoc.createElement('div');
-        overlay.id = 'retime-pwa-modal-overlay';
-        overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.52);z-index:999999;display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(2px);';
-        overlay.innerHTML = `
-            <div style="background:#FFFFFF;border-radius:16px;max-width:440px;width:100%;padding:22px 24px;box-shadow:0 20px 50px rgba(15,23,42,0.25);border:1px solid #BAE6FD;font-family:'Be Vietnam Pro',sans-serif;">
-                <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
-                    ${{iconHtml}}
-                    <div>
-                        <div style="font-size:1.08rem;font-weight:800;color:#0F172A;">Cài đặt ứng dụng reTIME</div>
-                        <div style="font-size:0.82rem;color:#64748B;">Thêm biểu tượng ra màn hình chính để mở nhanh</div>
-                    </div>
-                </div>
-                ${{stepsHtml}}
-                <div style="margin-top:16px;display:flex;justify-content:flex-end;">
-                    <button id="retime-pwa-modal-close" style="background:#0284C7;color:#FFFFFF;border:none;border-radius:10px;padding:8px 18px;font-weight:700;font-size:0.88rem;cursor:pointer;">Đã hiểu</button>
-                </div>
-            </div>
-        `;
-        overlay.addEventListener('click', function(ev) {{
-            if (ev.target === overlay) overlay.remove();
-        }});
-        pDoc.body.appendChild(overlay);
-        const closeBtn = pDoc.getElementById('retime-pwa-modal-close');
-        if (closeBtn) closeBtn.addEventListener('click', () => overlay.remove());
-    }};
-
-    pWin.__retimeTriggerInstall = async function() {{
-        const promptEvt = pWin.__retimeDeferredPrompt;
-        if (promptEvt) {{
-            try {{
-                promptEvt.prompt();
-                const choice = await promptEvt.userChoice;
-                if (choice && choice.outcome === 'accepted') {{
-                    pWin.__retimeAppInstalled = true;
-                    pWin.__retimeDeferredPrompt = null;
-                    pWin.__retimeSyncInstallBtn();
-                }}
-                return;
-            }} catch (err) {{}}
-        }}
-        pWin.__retimeShowInstallModal();
-    }};
-
-    pWin.__retimeSyncInstallBtn = function() {{
-        const btn = pDoc.getElementById('retime-install-btn');
-        if (!btn) return;
-        if (pWin.__retimeIsStandalone()) {{
-            btn.style.display = 'none';
-        }} else {{
-            btn.style.display = 'inline-flex';
-            if (!btn.dataset.retimeBound) {{
-                btn.dataset.retimeBound = '1';
-                btn.addEventListener('click', function(ev) {{
-                    ev.preventDefault();
-                    pWin.__retimeTriggerInstall();
-                }});
-            }}
-        }}
-    }};
-
-    if (!pWin.__retimePwaInit) {{
-        pWin.__retimePwaInit = true;
-        pWin.addEventListener('beforeinstallprompt', function(e) {{
+        function capNhatNut() {
+            S.docs.forEach(d => { if (d.documentElement) d.documentElement.classList.toggle('retime-da-cai', daMoRieng()); });
+        }
+        W.addEventListener('beforeinstallprompt', e => {
             e.preventDefault();
-            pWin.__retimeDeferredPrompt = e;
-            pWin.__retimeSyncInstallBtn();
-        }});
-        pWin.addEventListener('appinstalled', function() {{
-            pWin.__retimeAppInstalled = true;
-            pWin.__retimeDeferredPrompt = null;
-            pWin.__retimeSyncInstallBtn();
-        }});
-        if (pWin.matchMedia) {{
-            const mq = pWin.matchMedia('(display-mode: standalone)');
-            if (mq.addEventListener) mq.addEventListener('change', pWin.__retimeSyncInstallBtn);
-        }}
-        const obs = new MutationObserver(function() {{
-            pWin.__retimeSyncInstallBtn();
-        }});
-        obs.observe(pDoc.body, {{ childList: true, subtree: true }});
-    }}
+            S.moi = e;
+            if (S.cho) S.cho();
+        });
+        W.addEventListener('appinstalled', () => { S.xong = true; S.moi = null; dongBang(); capNhatNut(); });
 
-    pWin.__retimeSyncInstallBtn();
-}})();
+        function hoiCai() {
+            const e = S.moi;
+            S.moi = null;                       // mỗi lời mời chỉ dùng được một lần, trình duyệt sẽ gửi lời mời mới
+            dongBang();
+            Promise.resolve(e.prompt()).catch(() => huongDan(S.docs[S.docs.length - 1]));
+        }
+        function dongBang() { S.cho = null; S.docs.forEach(d => { const b = d.getElementById('retime-cai-dat'); if (b) b.remove(); }); }
+
+        function huongDan(d) {
+            dongBang();
+            let mo = '', buoc = [], nut = null;
+            if (ios && trongApp) { mo = 'Trang đang mở bên trong một ứng dụng khác nên chưa cài được.'; buoc = ['Bấm nút menu của ứng dụng đó, chọn mở bằng Safari.', 'Trong Safari, bấm lại nút Cài đặt app.']; }
+            else if (ios) { mo = 'iPhone và iPad không cho trang web tự cài, anh/chị làm giúp 2 bước:'; buoc = ['Bấm nút Chia sẻ (ô vuông có mũi tên lên) trên thanh công cụ của trình duyệt.', 'Chọn "Thêm vào MH chính", rồi bấm "Thêm".']; }
+            else if (android && trongApp) { mo = 'Trang đang mở bên trong một ứng dụng khác nên chưa cài được. Hãy mở bằng Chrome rồi bấm lại nút Cài đặt app.'; nut = ['Mở bằng Chrome', () => { W.location.href = 'intent://' + location.host + '/#Intent;scheme=https;package=com.android.chrome;end'; }]; }
+            else {
+                mo = 'Trình duyệt chưa sẵn sàng cài. Giữ bảng này mở thêm khoảng nửa phút, khi sẵn sàng nút "Cài ngay" sẽ hiện ra.';
+                buoc = ['Nếu đã cài reTIME trước đó, hãy mở từ biểu tượng trên màn hình chính.',
+                        android ? 'Hoặc bấm menu ⋮ của trình duyệt, chọn "Thêm vào màn hình chính".' : 'Hoặc bấm biểu tượng cài đặt ở cuối thanh địa chỉ của Chrome, Edge. Firefox trên máy tính không hỗ trợ.'];
+                S.cho = () => { them.textContent = 'Cài ngay'; them.style.display = ''; them.onclick = hoiCai; };
+            }
+            const tao = (the, css, chu) => { const e = d.createElement(the); e.style.cssText = css; if (chu) e.textContent = chu; return e; };
+            const nen = tao('div', 'position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:999999;display:flex;align-items:center;justify-content:center;padding:16px;');
+            nen.id = 'retime-cai-dat';
+            const hop = tao('div', "background:#fff;border-radius:14px;max-width:420px;width:100%;padding:22px 24px;box-shadow:0 20px 50px rgba(15,23,42,.25);font-family:'Be Vietnam Pro',sans-serif;color:#334155;font-size:.92rem;line-height:1.6;");
+            hop.setAttribute('role', 'dialog'); hop.setAttribute('aria-modal', 'true'); hop.setAttribute('aria-label', 'Cài đặt reTIME');
+            hop.append(tao('div', 'font-size:1.08rem;font-weight:700;color:#0F172A;margin-bottom:6px;', 'Cài đặt reTIME'), tao('div', '', mo));
+            if (buoc.length) { const ol = tao(ios ? 'ol' : 'ul', 'margin:8px 0 0 20px;padding:0;'); buoc.forEach(b => ol.append(tao('li', '', b))); hop.append(ol); }
+            const hang = tao('div', 'margin-top:16px;display:flex;justify-content:flex-end;gap:8px;'), kieu = 'border-radius:8px;padding:8px 18px;font:inherit;font-weight:600;cursor:pointer;';
+            const them = tao('button', kieu + 'background:#0F766E;color:#fff;border:1px solid #0F766E;display:none;'), dong = tao('button', kieu + 'background:#fff;color:#334155;border:1px solid #CBD5E1;', 'Đóng');
+            if (nut) { them.textContent = nut[0]; them.onclick = nut[1]; them.style.display = ''; }
+            dong.onclick = dongBang;
+            nen.onclick = e => { if (e.target === nen) dongBang(); };
+            hang.append(dong, them); hop.append(hang); nen.append(hop); d.body.append(nen); dong.focus();
+            if (S.moi && S.cho) S.cho();
+        }
+
+        function bam(d, nut) {
+            if (S.moi) return hoiCai();
+            if (ios || trongApp || S.dangCho) return S.dangCho || huongDan(d);
+            // Lời mời có thể tới trễ vài trăm mili giây; quá 3 giây thì trình duyệt có thể không còn coi là do người dùng bấm
+            const chu = nut.textContent;
+            S.dangCho = true; nut.textContent = 'Đang chuẩn bị...';
+            const het = () => { clearTimeout(hen); S.cho = null; S.dangCho = false; nut.textContent = chu; };
+            const hen = setTimeout(() => { het(); huongDan(d); }, 3000);
+            S.cho = () => { het(); hoiCai(); };
+        }
+        S.gan = d => {
+            S.docs = S.docs.filter(x => x !== d && x.defaultView);
+            S.docs.push(d);
+            if (!d.__retimeCaiDat) {
+                d.__retimeCaiDat = true;
+                d.addEventListener('click', e => { const n = e.target.closest && e.target.closest('#retime-install-btn'); if (n) { e.preventDefault(); bam(d, n); } });
+            }
+            capNhatNut();
+        };
+    }
+
+    if (!ngoai.__retimeCaiDat) {
+        const s = ngoai.document.createElement('script');
+        s.textContent = '(' + chayOTrangNgoai.toString() + ')(' + JSON.stringify(goc) + ');';
+        ngoai.document.head.appendChild(s);
+    }
+    ngoai.__retimeCaiDat.gan(pDoc);
+})();
 </script>
 """, height=0, width=0)
 
@@ -389,6 +310,7 @@ st.markdown("""
         background: linear-gradient(135deg, #0369A1 0%, #075985 100%);
         box-shadow: 0 4px 12px rgba(2, 132, 199, 0.36);
     }
+    .retime-da-cai #retime-install-btn { display: none !important; }
     @media all and (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
         #retime-install-btn {
             display: none !important;
@@ -781,6 +703,8 @@ def parse_time_input(time_str):
         except: return ""
     if pd.isna(time_str): return ""
     time_str = str(time_str).strip().replace(';', ':')
+    m = re.fullmatch(r'(\d{1,2})\s*(?:h|g|giờ)\s*(\d{2})?', time_str, flags=re.I)      # 8h30, 8h, 8 giờ 30
+    if m: time_str = f"{m.group(1)}:{m.group(2) or '00'}"
     if not time_str or time_str.lower() in ['nan', 'none']: return ""
     if re.match(r'^\d{4}$', time_str): time_str = f"{time_str[:2]}:{time_str[2:]}"
     elif re.match(r'^\d{3}$', time_str): time_str = f"0{time_str[0]}:{time_str[1:]}"
@@ -789,6 +713,16 @@ def parse_time_input(time_str):
         return datetime.strptime(time_str, "%H:%M").strftime("%H:%M")
     except:
         return ""
+
+def gio_sai(v):
+    """True nếu có nhập giờ nhưng không đọc được."""
+    return bool(clean_str(v)) and not parse_time_input(v)
+
+LOI_GIO = "Giờ chưa hợp lệ. Vui lòng nhập dạng 08:30 hoặc 8h30."
+
+def chu_md(s):
+    """Tên do người dùng nhập không được thành ảnh hay liên kết khi hiện bằng Markdown."""
+    return str(s).replace('\\', '\\\\').replace('[', '\\[')
 
 def parse_time_ranges(s):
     out = []
@@ -1033,13 +967,12 @@ def dang_nhap(user_inp, pass_inp):
     sai = bo_dem()['sai'].setdefault(tk if u else '?', {'lan': 0, 'den': 0.0})
     if u and time.time() < sai['den']:
         return f"Tài khoản này vừa bị nhập sai nhiều lần. Vui lòng thử lại sau {max(1, int(sai['den'] - time.time()))} giây."
+    sai['lan'] += 1
+    khoa_moi = bool(u) and sai['lan'] % 5 == 0
+    if khoa_moi: sai['den'] = time.time() + min(900, 60 * 2 ** min(9, sai['lan'] // 5 - 1))
     if not u: bam_mat_khau(mk)      # tốn thời gian như thật, để không dò được tài khoản nào tồn tại
     if not u or not dung_mat_khau(u, mk):
-        sai['lan'] += 1
-        if u and sai['lan'] % 5 == 0:
-            cho = min(900, 60 * 2 ** (sai['lan'] // 5 - 1))
-            sai['den'] = time.time() + cho
-            return f"Đăng nhập sai 5 lần. Tài khoản tạm khóa {cho // 60} phút."
+        if khoa_moi: return f"Đăng nhập sai 5 lần. Tài khoản tạm khóa {max(1, round((sai['den'] - time.time()) / 60))} phút."
         return "Sai tên đăng nhập hoặc mật khẩu!"
     if u.get('khoa'): return "Tài khoản này đang bị khóa. Vui lòng liên hệ admin."
     bo_dem()['sai'].pop(tk, None)
@@ -1128,7 +1061,7 @@ def normalize_thongso_df(df):
     rows = []
     used_codes = set()
     for i, r in df.iterrows():
-        ten = clean_str(r.get('Ten_Thu_Thuat', ''))
+        ten = re.sub(r'\s*,\s*', ' - ', clean_str(r.get('Ten_Thu_Thuat', '')))      # y lệnh dùng dấu phẩy để ngăn các thủ thuật
         if not ten: continue
         ma = clean_str(r.get('Ma_Thu_Thuat', ''))
         if not ma or ma in used_codes:
@@ -1356,10 +1289,21 @@ def sao_luu_sheet(conn, ngay):
     try:
         if not KHO.gianh_viec('sao_luu', ngay): return
         for ten, df in bang_sao_luu(KHO).items():
-            try: conn.update(worksheet=f"SaoLuu_{ten}", data=df)
-            except Exception: conn.create(worksheet=f"SaoLuu_{ten}", data=df)
+            for cho in (30, 300, None):
+                try:
+                    try: conn.update(worksheet=f"SaoLuu_{ten}", data=df)
+                    except Exception as e:
+                        if type(e).__name__ != 'WorksheetNotFound': raise
+                        conn.create(worksheet=f"SaoLuu_{ten}", data=df)
+                    break
+                except Exception:
+                    if cho is None: raise
+                    time.sleep(cho)      # Google Sheets hay từ chối tạm thời khi ghi dồn
         KHO.luu_cau_hinh('sao_luu_xong', now_vn().strftime("%H:%M %d/%m/%Y"))
-    except Exception as e: print("Sao lưu sang Google Sheets chưa xong:", type(e).__name__)
+    except Exception as e:
+        print("Sao lưu sang Google Sheets chưa xong:", type(e).__name__)
+        try: KHO.luu_cau_hinh('sao_luu', '')      # nhả việc để lần mở máy chủ sau chạy lại
+        except Exception: pass
 
 @st.cache_resource(max_entries=2, show_spinner=False)
 def viec_hang_ngay(ngay):
@@ -1586,6 +1530,9 @@ def khung_tai_khoan(vi_tri):
     st.success(f"Đang đăng nhập: **{nd['ten']}** ({nd['tk']})")
     if nd['admin']:
         st.caption("Bạn có toàn quyền: xếp lịch, chỉnh giờ, sửa thông số thủ thuật, quy tắc, máy mặc định và quản lý tài khoản.")
+    if st.session_state.get('vua_doi_mk') == vi_tri:
+        st.session_state.pop('vua_doi_mk')
+        st.success("✅ Đã đổi mật khẩu.")
     with st.expander("🔑 Đổi mật khẩu"):
         with st.form(f"{vi_tri}_doi_mk", clear_on_submit=True):
             cu = st.text_input("Mật khẩu hiện tại", type="password", key=f"{vi_tri}_mk_cu")
@@ -1604,7 +1551,8 @@ def khung_tai_khoan(vi_tri):
                 else:
                     nho_phien(nd)
                     ghi_nhat_ky("Đổi mật khẩu")
-                    st.success("✅ Đã đổi mật khẩu.")
+                    st.session_state.vua_doi_mk = vi_tri
+                    st.rerun()      # lượt chạy sau mới gửi được mã phiên mới cho trình duyệt
     if st.button("🚪 Đăng xuất", key=f"{vi_tri}_logout", use_container_width=True):
         dang_xuat()
         st.rerun()
@@ -1679,15 +1627,17 @@ with col_admin_pop:
 
 with col_btn:
     st.write("<div style='margin-top: 26px;'></div>", unsafe_allow_html=True)
-    if st.button("🔄 Làm mới dữ liệu ngày", type="secondary", use_container_width=True):
-        for _loai in ('sched', 'tk'): luu_file_ngay(_loai, date_str, None)
-        luu_file_ngay('bn', date_str, "[]")
-        st.session_state.bn_list = []
-        if 'df_schedule' in st.session_state: del st.session_state['df_schedule']
-        st.session_state.unscheduled_logs = []
-        for _k in ('nhap_chinh', 'lich_truoc'): st.session_state.pop(_k, None)
-        ghi_nhat_ky("Làm mới dữ liệu ngày", "Xóa danh sách bệnh nhân và lịch của ngày", date_str)
-        st.rerun()
+    with st.popover("🔄 Làm mới dữ liệu ngày", use_container_width=True):
+        st.write(f"Xóa **toàn bộ bệnh nhân và lịch** của ngày **{selected_date.strftime('%d/%m/%Y')}** cho mọi người dùng? Không khôi phục lại được.")
+        if st.button("Xóa hết và làm lại từ đầu", type="primary", use_container_width=True, key=f"xoa_ngay_{date_str}"):
+            for _loai in ('sched', 'tk'): luu_file_ngay(_loai, date_str, None)
+            luu_file_ngay('bn', date_str, "[]")
+            st.session_state.bn_list = []
+            if 'df_schedule' in st.session_state: del st.session_state['df_schedule']
+            st.session_state.unscheduled_logs = []
+            for _k in ('nhap_chinh', 'lich_truoc'): st.session_state.pop(_k, None)
+            ghi_nhat_ky("Làm mới dữ liệu ngày", "Xóa danh sách bệnh nhân và lịch của ngày", date_str)
+            st.rerun()
 
 if KHO and bo_dem()['cho']:
     st.warning("⚠️ Vừa mất kết nối với Neon nên có thay đổi chưa được lưu lâu dài. Dữ liệu đang giữ trên máy chủ của app và sẽ tự đẩy lên lại ở lần thao tác kế tiếp.")
@@ -1707,7 +1657,7 @@ if _doi_ngay or vua_dong_bo:
     st.session_state.moc_file = _moc_file
     st.session_state.sched_rev = st.session_state.get('sched_rev', 0) + 1
     st.session_state.unscheduled_logs = []
-    for _k in ('nhap_chinh', 'lich_truoc', 'ket_qua_xep'): st.session_state.pop(_k, None)
+    for _k in ('nhap_chinh', 'lich_truoc', 'ket_qua_xep', 'loi_khoa'): st.session_state.pop(_k, None)
 
     if os.path.exists(f"ns_{date_str}.csv"): st.session_state.ns_data = pd.read_csv(f"ns_{date_str}.csv")
     else:
@@ -1733,7 +1683,7 @@ if _doi_ngay or vua_dong_bo:
         for bn in st.session_state.bn_list: bn['Kham_Benh'] = selected_date.weekday() < 5
 
     if os.path.exists(f"sched_{date_str}.json"):
-        st.session_state.df_schedule = pd.read_json(f"sched_{date_str}.json", orient='records')
+        st.session_state.df_schedule = pd.read_json(f"sched_{date_str}.json", orient='records', dtype={'Ma_BN': str})
         if not st.session_state.df_schedule.empty:
             st.session_state.df_schedule['Start'] = pd.to_datetime(st.session_state.df_schedule['Start'])
             st.session_state.df_schedule['Finish'] = pd.to_datetime(st.session_state.df_schedule['Finish'])
@@ -1742,7 +1692,7 @@ if _doi_ngay or vua_dong_bo:
         fb_sched = get_fallback_file('sched', 'json', selected_date)
         if fb_sched and len(st.session_state.bn_list) > 0:
             try:
-                df_fb = pd.read_json(fb_sched, orient='records')
+                df_fb = pd.read_json(fb_sched, orient='records', dtype={'Ma_BN': str})
                 if not df_fb.empty:
                     for _c in ('Start', 'Finish'): df_fb[_c] = pd.to_datetime(df_fb[_c]).apply(lambda dt: datetime.combine(selected_date, dt.time()))
                     st.session_state.df_schedule = df_fb
@@ -2004,21 +1954,23 @@ if st.session_state.is_admin:
                 st.session_state.admin_save_msg = "✅ Đã cập nhật Quy tắc thời gian xếp lịch!"
                 st.rerun()
 
-            if col_rb2.button("🔄 Khôi phục thông số chuẩn", type="secondary", use_container_width=True, key="admin_reset_all"):
-                reset_cfg = {
-                    "rules": dict(DEFAULT_RULES),
-                    "machine_defaults": dict(DEFAULT_MACHINE_CAPS),
-                    "thong_so": list(DEFAULT_THONGSO_ROWS),
-                }
-                save_admin_config(reset_cfg, sync_excel=True)
-                st.session_state.admin_cfg = reset_cfg
-                st.session_state.admin_ver = st.session_state.get('admin_ver', 0) + 1
-                st.session_state.may_data = get_default_may(cfg=reset_cfg)
-                st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
-                st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
-                save_may_data_db(st.session_state.may_data, date_str)
-                st.session_state.admin_save_msg = "✅ Đã khôi phục toàn bộ thông số thủ thuật, máy móc và quy tắc thời gian về chuẩn mặc định."
-                st.rerun()
+            with col_rb2.popover("🔄 Khôi phục thông số chuẩn", use_container_width=True):
+                st.write("Đưa **toàn bộ** thủ thuật, số máy và quy tắc thời gian về mặc định ban đầu? Các thay đổi admin đã lưu sẽ mất.")
+                if st.button("Đồng ý khôi phục", type="primary", use_container_width=True, key="admin_reset_all"):
+                    reset_cfg = {
+                        "rules": dict(DEFAULT_RULES),
+                        "machine_defaults": dict(DEFAULT_MACHINE_CAPS),
+                        "thong_so": list(DEFAULT_THONGSO_ROWS),
+                    }
+                    save_admin_config(reset_cfg, sync_excel=True)
+                    st.session_state.admin_cfg = reset_cfg
+                    st.session_state.admin_ver = st.session_state.get('admin_ver', 0) + 1
+                    st.session_state.may_data = get_default_may(cfg=reset_cfg)
+                    st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
+                    st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
+                    save_may_data_db(st.session_state.may_data, date_str)
+                    st.session_state.admin_save_msg = "✅ Đã khôi phục toàn bộ thông số thủ thuật, máy móc và quy tắc thời gian về chuẩn mặc định."
+                    st.rerun()
 
             st.caption("🔑 Đổi mật khẩu admin: bấm vào tên tài khoản ở góc trên bên phải, mục **Đổi mật khẩu**.")
 else:
@@ -2095,7 +2047,9 @@ with st.container(border=True, key="sec_block_01"):
                 if st.button("Lưu nhân viên", type="primary"):
                     if new_ten.strip():
                         prefix = "bs" if new_role == "Bác sĩ" else "ktv"
-                        new_ma = f"{prefix}-{new_ten.split()[-1]}{len(st.session_state.ns_data)}"
+                        _so, _da_co = len(st.session_state.ns_data), set(st.session_state.ns_data['Ma_Nhan_Vien'])
+                        while f"{prefix}-{new_ten.split()[-1]}{_so}" in _da_co: _so += 1
+                        new_ma = f"{prefix}-{new_ten.split()[-1]}{_so}"
                         new_row = pd.DataFrame([{'Di_Lam': True, 'Ma_Nhan_Vien': new_ma, 'Ten_Nhan_Vien': new_ten, 'Ca_Lam_Viec': 'Cả ngày', 'Gio_Bat_Dau': CA_DEFAULTS['Cả ngày'][0], 'Gio_Tan_Ca': CA_DEFAULTS['Cả ngày'][1], 'Tang_Ca': False, 'Gio_Tang_Ca': '', 'Ghi_Chu': ''}])
                         st.session_state.ns_data = normalize_ns(pd.concat([st.session_state.ns_data, new_row], ignore_index=True))
                         st.session_state.ns_ver = st.session_state.get('ns_ver', 0) + 1
@@ -2117,9 +2071,9 @@ with st.container(border=True, key="sec_block_01"):
 
     for _, r in st.session_state.ns_data[st.session_state.ns_data['Di_Lam'] == True].iterrows():
         if r['Gio_Tan_Ca'] <= r['Gio_Bat_Dau']:
-            st.warning(f"⚠️ {r['Ten_Nhan_Vien']}: Giờ tan ca ({r['Gio_Tan_Ca']}) phải sau Giờ bắt đầu ({r['Gio_Bat_Dau']}) — nhân viên này sẽ không được xếp lịch trong giờ.")
+            st.warning(f"⚠️ {chu_md(r['Ten_Nhan_Vien'])}: Giờ tan ca ({r['Gio_Tan_Ca']}) phải sau Giờ bắt đầu ({r['Gio_Bat_Dau']}) — nhân viên này sẽ không được xếp lịch trong giờ.")
         if r['Tang_Ca'] and not parse_time_ranges(r['Gio_Tang_Ca']):
-            st.warning(f"⚠️ {r['Ten_Nhan_Vien']}: Giờ tăng ca chưa hợp lệ (Vd đúng: {DEFAULT_OT}).")
+            st.warning(f"⚠️ {chu_md(r['Ten_Nhan_Vien'])}: Giờ tăng ca chưa hợp lệ (Vd đúng: {DEFAULT_OT}).")
 
     active_staff = st.session_state.ns_data[st.session_state.ns_data['Di_Lam'] == True]
     ktv_list = active_staff[active_staff['Ma_Nhan_Vien'].str.startswith('ktv-')]['Ma_Nhan_Vien'].tolist()
@@ -2272,6 +2226,7 @@ def build_import_candidates(raw_list, keep_times):
         yl, unknown = resolve_y_lenh(r.get('Y_Lenh', ''))
         if unknown: warns.append(f"**{ten}**: bỏ qua thủ thuật không có trong danh mục: {', '.join(unknown)}")
         if not yl: warns.append(f"**{ten}**: không có thủ thuật hợp lệ → không được chọn.")
+        if keep_times and (gio_sai(r.get('Gio_Kham')) or gio_sai(r.get('Gio_Ra_Vien'))): warns.append(f"**{ten}**: giờ khám hoặc giờ ra viện không đọc được nên để trống.")
         bs = resolve_bs(r.get('BS_Kham')) or bs_list[0]
         ut, _ = resolve_y_lenh(r.get('Uu_Tien', ''))
         rows.append({
@@ -2294,7 +2249,12 @@ IMPORT_MODE_REPLACE = "♻️ Thay thế toàn bộ danh sách hiện tại"
 
 def do_import(df_sel, mode, skip_dup_name):
     # Chạy trước thân script nên phải tự lấy danh sách mới nhất, phòng phiên khác vừa thêm BN
-    if os.path.exists(file_ngay('bn', date_str)): st.session_state.bn_list = load_bn_of_date(date_str)
+    nd = st.session_state.get('nguoi_dung')
+    try: u = tim_tk(doc_tai_khoan(), nd['tk'])[0] if nd else None
+    except RuntimeError: u = nd
+    if not u or u.get('khoa') or u.get('phien') != nd.get('phien'): return      # tài khoản vừa bị khóa; thân script sẽ đưa về trang đăng nhập
+    if ('ngay', 'bn', date_str) in bo_dem()['cho']: st.session_state.bn_list = sanitize_bn_list(doc_json_file(file_ngay('bn', date_str), []))      # bản chưa kịp đẩy lên Neon
+    elif os.path.exists(file_ngay('bn', date_str)): st.session_state.bn_list = load_bn_of_date(date_str)
     bs_name_to_code = {ten_nv_dict.get(c, c): c for c in bs_all_codes}
     base = [] if mode == IMPORT_MODE_REPLACE else list(st.session_state.bn_list)
     names = {norm_key(b['Ten_BN']) for b in base}
@@ -2327,7 +2287,7 @@ with st.container(border=True, key="sec_block_02"):
     section_header("02", "QUẢN LÝ BỆNH NHÂN ĐANG ĐIỀU TRỊ", f"{len(st.session_state.bn_list)} bệnh nhân", "#D97706", accent="amber")
 
     if 'import_msg' in st.session_state:
-        st.success(st.session_state.pop('import_msg'))
+        st.success(chu_md(st.session_state.pop('import_msg')))
 
     col_form, col_table = st.columns([1, 1.55])
     with col_form:
@@ -2352,6 +2312,7 @@ with st.container(border=True, key="sec_block_02"):
                     y_lenh_chon = y_lenh_chon + [t for t in uu_tien_chon if t not in y_lenh_chon]
                     if ten_bn.strip() == "": st.error("Vui lòng nhập tên Bệnh nhân!")
                     elif not y_lenh_chon: st.error("Vui lòng chọn ít nhất 1 thủ thuật!")
+                    elif gio_sai(gio_kham) or gio_sai(gio_ra_vien): st.error(LOI_GIO)
                     else:
                         ma_bn = gen_ma_bn(ma_da_dung())
                         st.session_state.bn_list.append({
@@ -2363,7 +2324,7 @@ with st.container(border=True, key="sec_block_02"):
                             "Uu_Tien": ", ".join(uu_tien_chon)
                         })
                         save_bn_data_db(st.session_state.bn_list, date_str)
-                        st.success(f"Đã lập hồ sơ: {ten_bn} (Mã: {ma_bn})")
+                        st.success(f"Đã lập hồ sơ: {chu_md(ten_bn)} (Mã: {ma_bn})")
                         st.rerun()
 
     with col_table:
@@ -2397,27 +2358,31 @@ with st.container(border=True, key="sec_block_02"):
                     _bn_labels = [f"{b['Ma_BN']} - {b['Ten_BN']}" for b in st.session_state.bn_list]
                     edit_idx = st.selectbox("🔍 Chọn Bệnh nhân:", options=range(len(_bn_labels)), format_func=lambda i, lbls=_bn_labels: lbls[i])
                     selected_bn = st.session_state.bn_list[edit_idx]
+                    # Khóa ô nhập theo đúng BN và nội dung hồ sơ, để phần sửa dở của BN này không hiện sang BN khác
+                    _ke = hashlib.md5(json.dumps(selected_bn, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()[:12]
                     current_yl = [t.strip() for t in selected_bn['Y_Lenh'].split(",") if t.strip() in danh_sach_thu_thuat]
 
                     col_e1, col_e2 = st.columns(2)
                     with col_e1:
-                        edit_ten = st.text_input("Sửa Tên BN:", value=selected_bn['Ten_BN'])
-                        edit_bs = st.selectbox("Đổi BS phụ trách:", options=bs_list, format_func=lambda x: ten_nv_dict.get(x, x), index=bs_list.index(selected_bn['BS_Kham']) if selected_bn['BS_Kham'] in bs_list else 0)
+                        edit_ten = st.text_input("Sửa Tên BN:", value=selected_bn['Ten_BN'], key=f"edit_ten_{_ke}")
+                        edit_bs = st.selectbox("Đổi BS phụ trách:", options=bs_list, format_func=lambda x: ten_nv_dict.get(x, x), index=bs_list.index(selected_bn['BS_Kham']) if selected_bn['BS_Kham'] in bs_list else 0, key=f"edit_bs_{_ke}")
                     with col_e2:
-                        edit_gk = st.text_input("Giờ khám mới:", value=selected_bn.get('Gio_Kham', ''))
-                        edit_rv = st.text_input("Giờ ra viện mới:", value=selected_bn.get('Gio_Ra_Vien', ''))
+                        edit_gk = st.text_input("Giờ khám mới:", value=selected_bn.get('Gio_Kham', ''), key=f"edit_gk_{_ke}")
+                        edit_rv = st.text_input("Giờ ra viện mới:", value=selected_bn.get('Gio_Ra_Vien', ''), key=f"edit_rv_{_ke}")
 
-                    edit_kb = st.checkbox(KHAM_LABEL, value=selected_bn.get('Kham_Benh', True), key=f"edit_kb_{selected_bn['Ma_BN']}")
-                    edit_yl = st.multiselect("Thêm/Bớt Thủ thuật:", options=danh_sach_thu_thuat, default=current_yl)
+                    edit_kb = st.checkbox(KHAM_LABEL, value=selected_bn.get('Kham_Benh', True), key=f"edit_kb_{_ke}")
+                    edit_yl = st.multiselect("Thêm/Bớt Thủ thuật:", options=danh_sach_thu_thuat, default=current_yl, key=f"edit_yl_{_ke}")
                     cur_ut = get_uu_tien(selected_bn)
                     edit_ut = st.multiselect("⭐ Thủ thuật ưu tiên (xếp trước, trong giờ hành chính):", options=edit_yl,
-                                             default=[t for t in edit_yl if t in cur_ut], key=f"edit_ut_{selected_bn['Ma_BN']}_{abs(hash(tuple(edit_yl)))}")
+                                             default=[t for t in edit_yl if t in cur_ut], key=f"edit_ut_{_ke}_{abs(hash(tuple(edit_yl)))}")
 
                     col_btn1, col_btn2 = st.columns(2)
                     bam_luu = col_btn1.button("💾 Cập nhật", type="primary", use_container_width=True)
                     bam_ra = col_btn2.button("🏥 Ra viện", type="secondary", use_container_width=True)
                     if vua_dong_bo and (bam_luu or bam_ra):
                         st.warning("Danh sách vừa được một phiên khác cập nhật. Vui lòng kiểm tra lại bệnh nhân đang chọn rồi bấm lần nữa.")
+                    elif bam_luu and not edit_ten.strip(): st.error("Vui lòng nhập tên Bệnh nhân!")
+                    elif bam_luu and (gio_sai(edit_gk) or gio_sai(edit_rv)): st.error(LOI_GIO)
                     elif bam_luu:
                         if edit_bs != selected_bn['BS_Kham']: bo_khoa_theo_bs(selected_bn['Ma_BN'], selected_bn['BS_Kham'])
                         st.session_state.bn_list[edit_idx]['Ten_BN'] = edit_ten
@@ -2467,7 +2432,7 @@ with st.container(border=True, key="sec_block_02"):
                 df_cand, warns = build_import_candidates(raw_list, keep_times)
                 if warns:
                     with st.expander(f"⚠️ {len(warns)} cảnh báo khi đọc dữ liệu"):
-                        for w in warns: st.markdown(f"- {w}")
+                        for w in warns: st.markdown(f"- {chu_md(w)}")
                 st.caption(f"Đánh dấu/bỏ chọn BN cần nhập. Cột 'Khám bệnh' đã đặt sẵn theo {WEEKDAY_VN[selected_date.weekday()]} "
                            f"({'không khám' if is_weekend else 'có khám'}), có thể sửa từng dòng. Y lệnh có thể chỉnh lại sau khi nhập.")
                 df_cand_view = df_cand.copy()
@@ -2688,6 +2653,13 @@ with st.container(border=True, key="sec_block_03"):
                             help="Bỏ lịch cũ, tính lại từ đầu để BN ít phải chờ hơn. Giờ của hầu hết BN sẽ thay đổi.")
     st.caption("**Tiến hành xếp lịch** giữ nguyên giờ của BN cũ. **Xếp lại lịch mới** bỏ lịch cũ và tính lại toàn bộ cho gọn hơn.")
 
+    _la = [(b['Ten_BN'], [v for v in b['Y_Lenh'].split(", ") if v and v not in ma_thu_thuat_dict]) for b in st.session_state.bn_list]
+    _la = [f"**{ten}**: {', '.join(ds)}" for ten, ds in _la if ds]
+    if _la:
+        st.warning(f"⚠️ {len(_la)} BN có y lệnh không còn trong danh mục thủ thuật nên **không được xếp lịch**. Hãy chọn lại thủ thuật cho BN, hoặc nhờ admin thêm lại đúng tên cũ vào danh mục.")
+        for x in _la[:8]: st.markdown(f"- {chu_md(x)}")
+        if len(_la) > 8: st.caption(f"... và {len(_la) - 8} BN khác.")
+
     if (bam_xep or bam_moi) and not st.session_state.bn_list:
         st.warning("⚠️ Vui lòng thêm ít nhất 1 bệnh nhân trước khi xếp lịch.")
     elif bam_xep:
@@ -2743,7 +2715,7 @@ with st.container(border=True, key="sec_block_03"):
         xung_dot = xl.kiem_tra(bc_ht, luot_ht)
         if xung_dot:
             st.error(f"⚠️ Lịch đang có {len(xung_dot)} xung đột")
-            for x in xung_dot[:8]: st.markdown(f"- {x}")
+            for x in xung_dot[:8]: st.markdown(f"- {chu_md(x)}")
             if len(xung_dot) > 8: st.caption(f"... và {len(xung_dot) - 8} xung đột khác.")
             if st.button("💡 Gợi ý cách xử lý các xung đột này"):
                 st.session_state.nhap_chinh = {'rev': st.session_state.sched_rev, 'khoa': None}
@@ -2751,12 +2723,12 @@ with st.container(border=True, key="sec_block_03"):
         _luu_y = [f"**{l.ten_bn}** – {l.viec} lúc {xl.gio(l.bd)}: {c}" for l in sorted(luot_ht, key=lambda l: l.bd) if l.khoa in _can for c in xl.canh_bao_rieng(bc_ht, l)]
         if _luu_y:
             with st.expander(f"⏰ {len(_luu_y)} lượt cần xem lại (ngoài giờ làm việc, sau giờ ra viện...)"):
-                for x in _luu_y: st.markdown(f"- {x}")
+                for x in _luu_y: st.markdown(f"- {chu_md(x)}")
 
         if st.session_state.get('unscheduled_logs'):
             st.error("⚠️ CẢNH BÁO KHÔNG XẾP ĐƯỢC LỊCH (VƯỢT KHUNG GIỜ LÀM VIỆC / THIẾU MÁY)")
             for log in st.session_state.unscheduled_logs:
-                st.markdown(f"- {log}")
+                st.markdown(f"- {chu_md(log)}")
 
         if df_schedule.empty:
             st.warning("Chưa có thủ thuật nào được xếp lịch trong khung giờ hiện tại.")
@@ -2895,8 +2867,8 @@ if df_schedule_ready:
         else:
             ghim = nhap.get('ghim')
             thay_ghim = {ghim.khoa: ghim} if ghim else {}
-            if ghim: st.markdown(f"**Đang chỉnh:** {mo_ta_doi(theo_khoa[ghim.khoa], ghim)}")
-            for c in (xl.canh_bao_rieng(bc_ht, ghim) if ghim else []): st.warning(f"⚠️ Giờ mới {c}.")
+            if ghim: st.markdown(f"**Đang chỉnh:** {chu_md(mo_ta_doi(theo_khoa[ghim.khoa], ghim))}")
+            for c in (xl.canh_bao_rieng(bc_ht, ghim) if ghim else []): st.warning(f"⚠️ Giờ mới {chu_md(c)}.")
             goi_y = xl.de_xuat(bc_ht, luot_ht, ghim)
             if goi_y:
                 bang, thay_bang, loi_bang = [], dict(thay_ghim), []
@@ -2927,11 +2899,11 @@ if df_schedule_ready:
                     else:
                         da_sua = True
                         thay_bang[g.cu.khoa] = replace(g.cu, bd=xl.phut(_g), nv=nv, chinh_tay=ten_nguoi_dung(), thay_doi="Chỉnh tay", gio_cu=xl.gio(g.cu.bd))
-                for x in loi_bang: st.error(x)
+                for x in loi_bang: st.error(chu_md(x))
                 con_lai = [] if loi_bang else xl.kiem_tra(bc_ht, [thay_bang.get(l.khoa, l) for l in luot_ht])
                 if con_lai:
                     st.warning(f"Theo giờ trong bảng, lịch vẫn còn {len(con_lai)} xung đột:")
-                    for x in con_lai[:6]: st.markdown(f"- {x}")
+                    for x in con_lai[:6]: st.markdown(f"- {chu_md(x)}")
                 elif not loi_bang: st.success("✅ Theo giờ trong bảng, lịch không còn xung đột.")
 
                 col_l1, col_l2, col_l3, col_l4 = st.columns([1.4, 1.4, 1.3, 0.8])
@@ -2965,9 +2937,11 @@ if df_schedule_ready:
         col_tc_nv, col_tc_bn = st.columns(2)
         with col_tc_nv:
             with st.container(border=True):
-                nv_chon = st.selectbox("👨‍⚕️ Tra cứu lịch Nhân viên:", options=["-- Chọn Nhân viên --"] + list(df_schedule['Ten_NV_Full'].str.replace(" (Theo dõi)", "").unique()))
-                if nv_chon != "-- Chọn Nhân viên --":
-                    df_nv = df_schedule[df_schedule['Ten_NV_Full'].str.contains(nv_chon, regex=False)].sort_values(by='Start')
+                _ma_goc = df_schedule['Nhan_Vien'].str.replace(" (Theo dõi)", "", regex=False)
+                _ten_ma = dict(zip(_ma_goc, df_schedule['Ten_NV_Full'].str.replace(" (Theo dõi)", "", regex=False)))
+                nv_chon = st.selectbox("👨‍⚕️ Tra cứu lịch Nhân viên:", options=[""] + list(_ten_ma), format_func=lambda m: f"{_ten_ma[m]} ({m})" if m else "-- Chọn Nhân viên --")
+                if nv_chon:
+                    df_nv = df_schedule[_ma_goc == nv_chon].sort_values(by='Start')
                     df_nv_view = df_nv[['Start_str', 'Finish_str', 'Task', 'Ten_BN', 'Ghi_Chu_TD']].rename(
                         columns={'Start_str': 'Bắt đầu', 'Finish_str': 'Kết thúc', 'Task': 'Công việc', 'Ten_BN': 'Bệnh nhân', 'Ghi_Chu_TD': 'Ghi chú'}
                     ).reset_index(drop=True)
@@ -2976,9 +2950,10 @@ if df_schedule_ready:
 
         with col_tc_bn:
             with st.container(border=True):
-                bn_chon = st.selectbox("🛏️ Tra cứu lịch Bệnh nhân:", options=["-- Chọn Bệnh nhân --"] + list(df_schedule['Ten_BN'].unique()))
-                if bn_chon != "-- Chọn Bệnh nhân --":
-                    df_bn = df_schedule[df_schedule['Ten_BN'] == bn_chon].sort_values(by='Start')
+                _ten_bn_ma = dict(zip(df_schedule['Ma_BN'].astype(str), df_schedule['Ten_BN'].astype(str)))
+                bn_chon = st.selectbox("🛏️ Tra cứu lịch Bệnh nhân:", options=[""] + list(_ten_bn_ma), format_func=lambda m: f"{_ten_bn_ma[m]} ({m})" if m else "-- Chọn Bệnh nhân --")
+                if bn_chon:
+                    df_bn = df_schedule[df_schedule['Ma_BN'].astype(str) == bn_chon].sort_values(by='Start')
                     df_bn_view = df_bn[['Start_str', 'Finish_str', 'Task', 'Ten_NV_Full', 'Ghi_Chu_TD']].rename(
                         columns={'Start_str': 'Bắt đầu', 'Finish_str': 'Kết thúc', 'Task': 'Thủ thuật', 'Ten_NV_Full': 'Nhân viên phụ trách', 'Ghi_Chu_TD': 'Ghi chú'}
                     ).reset_index(drop=True)
