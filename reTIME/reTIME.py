@@ -30,7 +30,7 @@ _LOGO_ICO_PATH = os.path.join(_APP_DIR, "logoreTIME.ico")
 _STATIC_ICON_192 = os.path.join(_APP_DIR, "static", "icon-192.png")
 
 def _load_app_logo_assets():
-    page_icon = "⏱️"
+    page_icon = ":material/schedule:"
     data_uri = ""
     if _PILImage is not None and os.path.exists(_LOGO_ICO_PATH):
         try:
@@ -158,9 +158,9 @@ components.html(r"""
             if (S.moi) return hoiCai();
             if (ios || trongApp || S.dangCho) return S.dangCho || huongDan(d);
             // Lời mời có thể tới trễ vài trăm mili giây; quá 3 giây thì trình duyệt có thể không còn coi là do người dùng bấm
-            const chu = nut.textContent;
-            S.dangCho = true; nut.textContent = 'Đang chuẩn bị...';
-            const het = () => { clearTimeout(hen); S.cho = null; S.dangCho = false; nut.textContent = chu; };
+            const nhan = nut.querySelector('.nut-chu') || nut, chu = nhan.textContent;
+            S.dangCho = true; nhan.textContent = 'Đang chuẩn bị...';
+            const het = () => { clearTimeout(hen); S.cho = null; S.dangCho = false; nhan.textContent = chu; };
             const hen = setTimeout(() => { het(); huongDan(d); }, 3000);
             S.cho = () => { het(); hoiCai(); };
         }
@@ -220,19 +220,21 @@ st.markdown("""
         max-width: 1440px;
     }
 
+    /* Icon Material Symbols trong các khối HTML (phông do Streamlit nạp sẵn) */
+    .ms {
+        font-family: 'Material Symbols Rounded' !important;
+        font-weight: 400; font-size: 1.3em; line-height: 1; letter-spacing: normal; text-transform: none; white-space: nowrap;
+        display: inline-block; vertical-align: -0.22em; user-select: none; -webkit-font-feature-settings: 'liga'; font-feature-settings: 'liga';
+    }
+
     /* Hero Header */
-    .retime-hero {
+    .st-key-hero {
         background: linear-gradient(135deg, #FFFFFF 0%, #F0F9FF 60%, #ECFEFF 100%);
         border: 1px solid #BAE6FD;
         border-radius: 16px;
         padding: 20px 26px;
         margin-bottom: 18px;
         box-shadow: 0 4px 16px rgba(2, 132, 199, 0.08);
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: center;
-        gap: 14px;
     }
     .retime-brand {
         font-family: 'Plus Jakarta Sans', 'Be Vietnam Pro', sans-serif;
@@ -248,17 +250,31 @@ st.markdown("""
         font-weight: 500;
         margin-top: 4px;
     }
-    .hero-badges {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        align-items: center;
-    }
+    .hero-badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .st-key-hero [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+    .st-key-hero_phai { gap: 8px !important; }
+    div.st-key-hero_phai button[kind] { border-radius: 999px !important; min-height: 38px !important; height: 38px; padding: 0 14px !important; border-width: 1px !important; }
+    div.st-key-tk_nut button[kind] { padding-left: 6px !important; }
+    .st-key-tk_nut button::before { content: var(--chu-dau); width: 28px; height: 28px; margin-right: 8px; border-radius: 50%; flex-shrink: 0;
+        display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 700; color: #FFFFFF; background: #0F766E center / cover no-repeat; }
+    div.st-key-tk_thoat button[kind] { width: 38px; padding: 0 !important; }
+    .st-key-tk_thoat button p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .st-key-tk_thoat button:hover { border-color: #E11D48 !important; color: #BE123C !important; background-color: #FFF1F2 !important; }
+    .st-key-hero h1.retime-brand { font-size: clamp(1.4rem, 2.2vw, 2rem) !important; padding: 0 !important; }
+    .st-key-tk_khung button[kind="primaryFormSubmit"] { background: #0F766E !important; border-color: #0F766E !important; color: #FFFFFF !important; border-radius: 10px !important; }
+    .st-key-tk_khung button[kind="primaryFormSubmit"]:hover { background: #115E59 !important; }
+    .st-key-tk_khung { width: min(380px, 84vw); }
+    .tk-dau { display: flex; align-items: center; gap: 12px; }
+    .tk-anh { width: 52px; height: 52px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+        font-size: 1.3rem; font-weight: 700; color: #FFFFFF; background: #0F766E center / cover no-repeat; }
+    .tk-ten { font-weight: 700; color: #0F172A; line-height: 1.35; overflow-wrap: anywhere; }
+    .tk-phu { font-size: 0.82rem; color: #475569; }
     .status-pill {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 6px 12px;
+        height: 38px;
+        padding: 0 14px;
         border-radius: 999px;
         font-size: 0.8rem;
         font-weight: 600;
@@ -269,8 +285,7 @@ st.markdown("""
     }
     .pill-online { background: #ECFDF5; color: #065F46; border-color: #A7F3D0; }
     .pill-offline { background: #FFFBEB; color: #92400E; border-color: #FDE68A; }
-    .pill-admin { background: #EEF2FF; color: #3730A3; border-color: #C7D2FE; }
-    .pill-staff { background: #F1F5F9; color: #334155; border-color: #CBD5E1; }
+    .cham { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 
     /* Hero Logo & Install App Button */
     .retime-hero-left {
@@ -293,7 +308,8 @@ st.markdown("""
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        padding: 7px 14px;
+        height: 38px;
+        padding: 0 16px;
         border-radius: 999px;
         font-size: 0.82rem;
         font-weight: 700;
@@ -374,6 +390,10 @@ st.markdown("""
     .kpi-teal { border-top: 3px solid #0D9488; }
     .kpi-amber { border-top: 3px solid #D97706; }
     .kpi-indigo { border-top: 3px solid #4F46E5; }
+    .kpi-blue .kpi-label .ms { color: #0284C7; }
+    .kpi-teal .kpi-label .ms { color: #0D9488; }
+    .kpi-amber .kpi-label .ms { color: #D97706; }
+    .kpi-indigo .kpi-label .ms { color: #4F46E5; }
     .kpi-label {
         font-size: 0.74rem;
         font-weight: 700;
@@ -502,30 +522,23 @@ st.markdown("""
     div.st-key-sec_block_07[data-testid="stVerticalBlock"] { border-top: 4px solid #0D9488 !important; }
     button[kind="primary"]:disabled, button[kind="secondary"]:disabled { opacity: 0.45 !important; cursor: not-allowed !important; }
 
-    /* Prominent Date Input */
-    div[data-testid="stDateInput"] {
-        background: linear-gradient(135deg, #FFFFFF 0%, #EFF6FF 100%);
-        padding: 10px 16px;
+    /* Hai ô công cụ đầu trang: chọn ngày và làm mới, cùng một khuôn */
+    .st-key-o_ngay, .st-key-o_lam_moi {
+        background: #FFFFFF;
+        padding: 12px 16px 14px !important;
         border-radius: 12px;
-        border: 1.5px solid #38BDF8 !important;
-        box-shadow: 0 2px 8px rgba(2, 132, 199, 0.12);
+        border: 1px solid #BAE6FD;
+        box-shadow: 0 2px 8px rgba(2, 132, 199, 0.08);
+        gap: 6px !important;
     }
-    div[data-testid="stDateInput"] label p {
-        font-size: 0.95rem !important;
-        font-weight: 700 !important;
-        color: #0369A1 !important;
-        margin-bottom: 4px !important;
-    }
-    div[data-testid="stDateInput"] input {
-        font-size: 1.15rem !important;
-        font-weight: 700 !important;
-        color: #0F172A !important;
-        background-color: #FFFFFF !important;
-        border: 1px solid #BAE6FD !important;
-        border-radius: 8px !important;
-        height: 42px !important;
-        font-variant-numeric: tabular-nums;
-    }
+    .st-key-o_ngay label { display: none !important; }
+    .o-ten { font-size: 0.95rem; font-weight: 700; color: #0369A1; line-height: 1.4; }
+    .st-key-o_ngay [data-testid="stMarkdownContainer"], .st-key-o_lam_moi [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+    .st-key-o_ngay div[data-baseweb="input"] { height: 44px !important; border: 1px solid #CBD5E1 !important; border-radius: 10px !important; background: #FFFFFF !important; }
+    .st-key-o_ngay div[data-baseweb="input"]:focus-within { border-color: #0284C7 !important; }
+    .st-key-o_ngay div[data-baseweb="input"] > div { background: transparent !important; }
+    .st-key-o_ngay input { font-size: 1.05rem !important; font-weight: 600 !important; color: #0F172A !important; background: transparent !important; font-variant-numeric: tabular-nums; }
+    .st-key-o_lam_moi button[kind="secondary"] { height: 44px; min-height: 44px; border: 1px solid #CBD5E1 !important; font-weight: 600 !important; }
 
     /* Tabs */
     button[data-baseweb="tab"] {
@@ -738,8 +751,12 @@ def parse_time_ranges(s):
 def format_time_ranges(ranges):
     return ", ".join(f"{a}-{b}" for a, b in ranges)
 
+def ic(ten):
+    """Icon Material Symbols cho khối HTML; trong nhãn và Markdown thì dùng cú pháp :material/...: của Streamlit."""
+    return f"<span class='ms notranslate' translate='no' aria-hidden='true'>{ten}</span>"
+
 def section_header(num_str, title, tag="", color="#0284C7", accent="blue"):
-    num_esc = html_escape(str(num_str), quote=True)
+    num_esc = ic(num_str[1:]) if num_str.startswith(':') else html_escape(num_str, quote=True)      # ':edit' là tên icon
     title_esc = html_escape(str(title), quote=True)
     tag_esc = html_escape(str(tag), quote=True)
     accent_esc = html_escape(str(accent), quote=True)
@@ -809,7 +826,7 @@ def mo_kho(url):
 
 def dung_app(tieu_de, noi_dung):
     st.error(f"**{tieu_de}**\n\n{noi_dung}")
-    st.button("🔄 Thử lại")
+    st.button(":material/sync: Thử lại")
     st.stop()
 
 KHO = None
@@ -943,6 +960,37 @@ def tim_tk(kho, tk):
     if tk.lower() == kho['admin']['tk'].lower(): return kho['admin'], True
     return kho['users'].get(tk.lower()), False
 
+# ---------- Ảnh đại diện: ảnh vuông nhỏ dạng base64, lưu riêng khỏi bảng tài khoản ----------
+ANH_FILE = "anh_dai_dien.json"
+def doc_anh(tk):
+    if KHO:
+        try: return clean_str((KHO.doc_cau_hinh(f"anh:{tk.lower()}") or {}).get('anh'))
+        except Exception: return ""
+    return clean_str((doc_json_file(os.path.join(_APP_DIR, ANH_FILE), {}) or {}).get(tk.lower()))
+
+def luu_anh(tk, anh):
+    """Trả về chuỗi lỗi nếu không lưu được; anh="" là bỏ ảnh."""
+    try:
+        if KHO: KHO.luu_cau_hinh(f"anh:{tk.lower()}", {'anh': anh})
+        else:
+            with khoa_ghi():
+                f = os.path.join(_APP_DIR, ANH_FILE)
+                ghi_file(f, json.dumps({**(doc_json_file(f, {}) or {}), tk.lower(): anh}))
+        return ""
+    except Exception as e:
+        print("Lỗi lưu ảnh đại diện:", type(e).__name__)
+        return "Chưa lưu được ảnh, vui lòng thử lại sau ít phút."
+
+def thu_nho_anh(du_lieu):
+    """Ảnh người dùng gửi -> JPEG vuông 160px. Mã hóa lại nên không giữ vị trí chụp hay dữ liệu lạ trong file gốc."""
+    from PIL import Image, ImageOps
+    anh = Image.open(io.BytesIO(du_lieu), formats=('JPEG', 'PNG', 'WEBP'))
+    if anh.width * anh.height > 60_000_000: raise ValueError("ảnh quá lớn")
+    anh = ImageOps.exif_transpose(anh).convert('RGBA')
+    nen = Image.new('RGBA', anh.size, '#FFFFFF'); nen.alpha_composite(anh)
+    bo = io.BytesIO(); ImageOps.fit(nen.convert('RGB'), (160, 160), Image.Resampling.LANCZOS).save(bo, 'JPEG', quality=85)
+    return base64.b64encode(bo.getvalue()).decode('ascii')
+
 SO_GIO_PHIEN = 12
 def ma_bam(ma): return hashlib.sha256(ma.encode('utf-8')).hexdigest()
 
@@ -990,7 +1038,7 @@ def dang_xuat():
     st.session_state.nguoi_dung, st.session_state.is_admin = None, False
     st.session_state.cookie = ""
     st.session_state.da_thu_ma = True      # vừa đăng xuất thì không tự vào lại
-    for k in ('nhap_chinh', 'ma_phien'): st.session_state.pop(k, None)
+    for k in ('nhap_chinh', 'ma_phien', 'anh'): st.session_state.pop(k, None)
 
 def dat_cookie():
     """Ghi hoặc xóa cookie phiên. Giữ khung này tới hết lượt chạy, vì st.rerun() giữa chừng có thể gỡ nó trước khi trình duyệt chạy xong."""
@@ -1524,21 +1572,19 @@ if KHO:
     try: viec_hang_ngay(now_vn().strftime("%Y-%m-%d"))
     except Exception as _e: print("Việc hằng ngày chưa chạy được:", type(_e).__name__)
 
-def khung_tai_khoan(vi_tri):
-    """Thông tin tài khoản, đổi mật khẩu, đăng xuất; dùng ở thanh bên và ở nút phía trên."""
-    nd = st.session_state.nguoi_dung
-    st.success(f"Đang đăng nhập: **{nd['ten']}** ({nd['tk']})")
-    if nd['admin']:
-        st.caption("Bạn có toàn quyền: xếp lịch, chỉnh giờ, sửa thông số thủ thuật, quy tắc, máy mặc định và quản lý tài khoản.")
-    if st.session_state.get('vua_doi_mk') == vi_tri:
-        st.session_state.pop('vua_doi_mk')
-        st.success("✅ Đã đổi mật khẩu.")
-    with st.expander("🔑 Đổi mật khẩu"):
-        with st.form(f"{vi_tri}_doi_mk", clear_on_submit=True):
-            cu = st.text_input("Mật khẩu hiện tại", type="password", key=f"{vi_tri}_mk_cu")
-            moi = st.text_input("Mật khẩu mới (ít nhất 6 ký tự)", type="password", key=f"{vi_tri}_mk_moi")
-            lai = st.text_input("Nhập lại mật khẩu mới", type="password", key=f"{vi_tri}_mk_lai")
-            if st.form_submit_button("Cập nhật mật khẩu", use_container_width=True):
+def khung_tai_khoan():
+    """Nội dung mở ra khi bấm vào tên tài khoản: đổi mật khẩu, đổi ảnh đại diện."""
+    nd, co_anh = st.session_state.nguoi_dung, bool(st.session_state.anh)
+    st.markdown(f"<div class='tk-dau'><div class='tk-anh' style=\"{_nen_anh}\">{'' if co_anh else _chu_dau}</div><div><div class='tk-ten'>{html_escape(nd['ten'])}</div>"
+                f"<div class='tk-phu'>{html_escape(nd['tk'])} · {'Quản trị viên, toàn quyền' if nd['admin'] else 'Nhân viên'}</div></div></div>", unsafe_allow_html=True)
+    if 'tb_tk' in st.session_state: st.success(st.session_state.pop('tb_tk'), icon=":material/check_circle:")
+    tab_mk, tab_anh = st.tabs([":material/key: Đổi mật khẩu", ":material/photo_camera: Ảnh đại diện"])
+    with tab_mk:
+        with st.form("tk_doi_mk", clear_on_submit=True, border=False):
+            cu = st.text_input("Mật khẩu hiện tại", type="password", key="tk_mk_cu", autocomplete="off")
+            moi = st.text_input("Mật khẩu mới (ít nhất 6 ký tự)", type="password", key="tk_mk_moi", autocomplete="new-password")
+            lai = st.text_input("Nhập lại mật khẩu mới", type="password", key="tk_mk_lai", autocomplete="new-password")
+            if st.form_submit_button("Cập nhật mật khẩu", type="primary", use_container_width=True):
                 def _doi(kho):
                     u = tim_tk(kho, nd['tk'])[0]
                     if not u or not dung_mat_khau(u, cu): return "Mật khẩu hiện tại không đúng!"
@@ -1551,40 +1597,59 @@ def khung_tai_khoan(vi_tri):
                 else:
                     nho_phien(nd)
                     ghi_nhat_ky("Đổi mật khẩu")
-                    st.session_state.vua_doi_mk = vi_tri
+                    st.session_state.tb_tk = "Đã đổi mật khẩu."
                     st.rerun()      # lượt chạy sau mới gửi được mã phiên mới cho trình duyệt
-    if st.button("🚪 Đăng xuất", key=f"{vi_tri}_logout", use_container_width=True):
-        dang_xuat()
-        st.rerun()
+    with tab_anh:
+        with st.form("tk_doi_anh", clear_on_submit=True, border=False):
+            tep = st.file_uploader("Chọn ảnh JPG, PNG hoặc WEBP (tối đa 10 MB)", type=['jpg', 'jpeg', 'png', 'webp'], max_upload_size=10, key="tk_anh_tep")
+            st.caption("App tự cắt ảnh thành hình vuông ở giữa.")
+            if st.form_submit_button("Lưu ảnh đại diện", type="primary", use_container_width=True):
+                if tep is None: st.error("Vui lòng chọn một ảnh trước.")
+                else:
+                    try: anh, loi = thu_nho_anh(tep.getvalue()), ""
+                    except Exception: anh, loi = "", "Không đọc được ảnh này. Vui lòng chọn ảnh JPG, PNG hoặc WEBP khác."
+                    loi = loi or luu_anh(nd['tk'], anh)
+                    if loi: st.error(loi)
+                    else:
+                        st.session_state.anh, st.session_state.tb_tk = anh, "Đã đổi ảnh đại diện."
+                        st.rerun()
+        if co_anh and st.button("Bỏ ảnh, dùng chữ cái đầu", icon=":material/delete:", key="tk_bo_anh", use_container_width=True):
+            loi = luu_anh(nd['tk'], "")
+            if loi: st.error(loi)
+            else:
+                st.session_state.anh, st.session_state.tb_tk = "", "Đã bỏ ảnh đại diện."
+                st.rerun()
 
 # ==========================================
 # HEADER & THANH CÔNG CỤ CHÍNH
 # ==========================================
-sync_pill = "<span class='status-pill pill-online'>🟢 Neon Online</span>" if KHO else "<span class='status-pill pill-offline'>🟡 Lưu nội bộ (Offline)</span>"
+sync_pill = "<span class='status-pill pill-online'><span class='cham'></span>Neon Online</span>" if KHO else "<span class='status-pill pill-offline'><span class='cham'></span>Lưu nội bộ (Offline)</span>"
 _nd = st.session_state.nguoi_dung
-role_pill = f"<span class='status-pill pill-admin'>{'🛡️' if _nd['admin'] else '👤'} {html_escape(_nd['ten'])}</span>"
+if 'anh' not in st.session_state: st.session_state.anh = doc_anh(_nd['tk'])
+if not re.fullmatch(r'[A-Za-z0-9+/=]*', st.session_state.anh): st.session_state.anh = ""
+_chu_dau = next((c for c in reversed([w[0] for w in re.findall(r'\w+', _nd['ten'])]) if c.isalnum()), 'A').upper()
+_nen_anh = f"background-image:url(data:image/jpeg;base64,{st.session_state.anh})" if st.session_state.anh else ""
 hero_logo_html = f"<img src='{_LOGO_DATA_URI}' alt='reTIME' class='retime-hero-logo'>" if _LOGO_DATA_URI else ""
 
-st.markdown(f"""
-<div class='retime-hero'>
-    <div class='retime-hero-left'>
-        {hero_logo_html}
-        <div>
-            <h1 class='retime-brand'>
-                <span style='color:#E11D48;'>re</span><span style='color:#0284C7;'>TIME</span>
-                <span style='color:#0F172A;'> — Tối ưu Lịch Điều trị YHCT</span>
-            </h1>
-        </div>
-    </div>
-    <div class='hero-badges'>
-        <button id='retime-install-btn' type='button' class='retime-install-btn' title='Cài đặt reTIME thành ứng dụng trên điện thoại / máy tính'>📲 Cài đặt app</button>
-        {sync_pill}
-        {role_pill}
-    </div>
+with st.container(key="hero", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+    st.markdown(f"""
+<div class='retime-hero-left'>
+    {hero_logo_html}
+    <h1 class='retime-brand'><span style='color:#E11D48;'>re</span><span style='color:#0284C7;'>TIME</span><span style='color:#0F172A;'> — Tối ưu Lịch Điều trị YHCT</span></h1>
 </div>
-""", unsafe_allow_html=True)
+""", unsafe_allow_html=True, width="content")
+    with st.container(key="hero_phai", horizontal=True, vertical_alignment="center", width="content"):
+        st.markdown(f"""<div class='hero-badges'><button id='retime-install-btn' type='button' class='retime-install-btn' title='Cài đặt reTIME thành ứng dụng trên điện thoại / máy tính'>{ic('install_desktop')}<span class='nut-chu'>Cài đặt app</span></button>{sync_pill}</div>
+<style>.st-key-tk_nut button {{ --chu-dau: '{'' if _nen_anh else _chu_dau}'; }} .st-key-tk_nut button::before {{ {_nen_anh} }}</style>""", unsafe_allow_html=True, width="content")
+        with st.container(key="tk_nut", width="content"):
+            with st.popover(_nd['ten'], help="Tài khoản: đổi mật khẩu, đổi ảnh đại diện"):
+                with st.container(key="tk_khung"): khung_tai_khoan()
+        with st.container(key="tk_thoat", width="content"):
+            if st.button("Đăng xuất", icon=":material/logout:", help="Đăng xuất", key="tk_logout"):
+                dang_xuat()
+                st.rerun()
 
-# Thanh bên: tài khoản & xem nhanh quy tắc
+# Thanh bên: xem nhanh quy tắc
 with st.sidebar:
     if _LOGO_DATA_URI:
         st.markdown(f"""
@@ -1596,11 +1661,7 @@ with st.sidebar:
             </div>
         </div>
         """, unsafe_allow_html=True)
-    st.markdown("### 🔐 Tài khoản")
-    khung_tai_khoan("sb")
-
-    st.divider()
-    st.markdown("### 📐 Quy tắc hiện tại")
+    st.markdown("### :material/rule: Quy tắc hiện tại")
     st.markdown(f"""
     - **Khám bệnh:** {TG_KHAM} phút/BN
     - **Chờ sau khám:** {TG_SAU_KHAM} phút
@@ -1609,25 +1670,22 @@ with st.sidebar:
     - **Xếp sau cùng:** {', '.join(sorted(tt_last_set)) or 'Không có'}
     """)
 
-# Thanh công cụ chọn ngày, popover Admin & làm mới
-col_date, col_admin_pop, col_btn = st.columns([3.8, 3.2, 2.2])
-with col_date:
+# Thanh công cụ: chọn ngày & làm mới dữ liệu ngày
+col_date, col_btn = st.columns(2, gap="medium")
+with col_date, st.container(key="o_ngay"):
+    st.markdown(f"<div class='o-ten'>{ic('calendar_month')} Ngày làm việc</div>", unsafe_allow_html=True)
     selected_date = st.date_input(
-        "📅 Chọn Ngày làm việc",
+        "Chọn Ngày làm việc",
         value=st.session_state.get('selected_date', now_vn().date()),
         format="DD/MM/YYYY",
-        key="main_date"
+        key="main_date",
+        label_visibility="collapsed"
     )
 date_str = selected_date.strftime("%Y-%m-%d")
 
-with col_admin_pop:
-    st.write("<div style='margin-top: 26px;'></div>", unsafe_allow_html=True)
-    with st.popover(f"👤 {_nd['ten']}", use_container_width=True):
-        khung_tai_khoan("top")
-
-with col_btn:
-    st.write("<div style='margin-top: 26px;'></div>", unsafe_allow_html=True)
-    with st.popover("🔄 Làm mới dữ liệu ngày", use_container_width=True):
+with col_btn, st.container(key="o_lam_moi"):
+    st.markdown(f"<div class='o-ten'>{ic('restart_alt')} Dữ liệu của ngày</div>", unsafe_allow_html=True)
+    with st.popover("Làm mới dữ liệu ngày", use_container_width=True):
         st.write(f"Xóa **toàn bộ bệnh nhân và lịch** của ngày **{selected_date.strftime('%d/%m/%Y')}** cho mọi người dùng? Không khôi phục lại được.")
         if st.button("Xóa hết và làm lại từ đầu", type="primary", use_container_width=True, key=f"xoa_ngay_{date_str}"):
             for _loai in ('sched', 'tk'): luu_file_ngay(_loai, date_str, None)
@@ -1640,7 +1698,7 @@ with col_btn:
             st.rerun()
 
 if KHO and bo_dem()['cho']:
-    st.warning("⚠️ Vừa mất kết nối với Neon nên có thay đổi chưa được lưu lâu dài. Dữ liệu đang giữ trên máy chủ của app và sẽ tự đẩy lên lại ở lần thao tác kế tiếp.")
+    st.warning(":material/warning: Vừa mất kết nối với Neon nên có thay đổi chưa được lưu lâu dài. Dữ liệu đang giữ trên máy chủ của app và sẽ tự đẩy lên lại ở lần thao tác kế tiếp.")
 
 # ==========================================
 # NẠP DỮ LIỆU THEO NGÀY LÀM VIỆC
@@ -1699,7 +1757,7 @@ if _doi_ngay or vua_dong_bo:
             except (ValueError, KeyError): pass
 
     if _doi_ngay: st.rerun()
-    st.toast("🔄 Dữ liệu ngày này vừa được một phiên khác cập nhật.")
+    st.toast(":material/sync: Dữ liệu ngày này vừa được một phiên khác cập nhật.")
 
 if 'may_data' not in st.session_state:
     st.session_state.may_data = get_default_may()
@@ -1721,22 +1779,22 @@ _last_set_esc = html_escape(', '.join(sorted(tt_last_set)) or 'Không', quote=Tr
 st.markdown(f"""
 <div class='kpi-grid'>
     <div class='kpi-card kpi-blue'>
-        <div class='kpi-label'>👩‍⚕️ Nhân sự trực hôm nay</div>
+        <div class='kpi-label'>{ic('groups')} Nhân sự trực hôm nay</div>
         <div class='kpi-value'>{_n_bs + _n_ktv} người</div>
         <div class='kpi-sub'>{_n_bs} Bác sĩ · {_n_ktv} Kỹ thuật viên</div>
     </div>
     <div class='kpi-card kpi-teal'>
-        <div class='kpi-label'>🎛️ Thiết bị sẵn sàng</div>
+        <div class='kpi-label'>{ic('monitor_heart')} Thiết bị sẵn sàng</div>
         <div class='kpi-value'>{_tot_may} / {_def_may} máy</div>
-        <div class='kpi-sub'>{"⚠️ " + str(_zero_may) + " loại máy tạm ngưng" if _zero_may > 0 else "✅ Tất cả máy đang hoạt động"}</div>
+        <div class='kpi-sub'>{ic('warning') + " " + str(_zero_may) + " loại máy tạm ngưng" if _zero_may > 0 else "Tất cả máy đang hoạt động"}</div>
     </div>
     <div class='kpi-card kpi-amber'>
-        <div class='kpi-label'>🛏️ Bệnh nhân điều trị</div>
+        <div class='kpi-label'>{ic('bed')} Bệnh nhân điều trị</div>
         <div class='kpi-value'>{_tot_bn} BN</div>
         <div class='kpi-sub'>{_kham_bn} BN có khám · {_tot_bn - _kham_bn} chỉ thủ thuật</div>
     </div>
     <div class='kpi-card kpi-indigo'>
-        <div class='kpi-label'>⏱️ Quy tắc xếp lịch</div>
+        <div class='kpi-label'>{ic('timer')} Quy tắc xếp lịch</div>
         <div class='kpi-value'>Khám {TG_KHAM}p · Chờ {TG_SAU_KHAM}p</div>
         <div class='kpi-sub'>Xếp sau cùng: {_last_set_esc}</div>
     </div>
@@ -1750,9 +1808,9 @@ if 'admin_save_msg' in st.session_state:
     _save_msg = st.session_state.pop('admin_save_msg')
     _c_ok = st.session_state.pop('admin_cloud_ok', None)
     if _c_ok is True:
-        st.success(f"{_save_msg} ☁️ Đã lưu lên Neon.")
+        st.success(f"{_save_msg} :material/cloud_done: Đã lưu lên Neon.")
     elif _c_ok is False:
-        st.warning(f"{_save_msg} ⚠️ Chưa lưu được lên Neon, vui lòng bấm lưu lại sau ít phút.")
+        st.warning(f"{_save_msg} :material/warning: Chưa lưu được lên Neon, vui lòng bấm lưu lại sau ít phút.")
     else:
         st.success(_save_msg)
 
@@ -1760,10 +1818,10 @@ if st.session_state.is_admin:
     with st.container(border=True, key="sec_block_admin"):
         section_header("ADMIN", "CÀI ĐẶT HỆ THỐNG (QUẢN TRỊ VIÊN)", "Admin mới chỉnh sửa được", "#4F46E5", accent="indigo")
         tab_tt, tab_may, tab_rule, tab_tk = st.tabs([
-            "🩺 Thông số Thủ thuật & Thời gian",
-            "🎛️ Số lượng Máy",
-            "⏱️ Quy tắc Xếp lịch",
-            "👥 Tài khoản người dùng"
+            ":material/stethoscope: Thông số Thủ thuật & Thời gian",
+            ":material/monitor_heart: Số lượng Máy",
+            ":material/timer: Quy tắc Xếp lịch",
+            ":material/manage_accounts: Tài khoản người dùng"
         ])
 
         with tab_tk:
@@ -1771,13 +1829,13 @@ if st.session_state.is_admin:
             _sl = None
             try: _sl = KHO.doc_cau_hinh('sao_luu_xong') if KHO and CO_SHEET else None
             except Exception: pass
-            if _sl: st.caption(f"🗂️ Bản sao lưu gần nhất trên Google Sheets: {_sl}")
+            if _sl: st.caption(f":material/cloud_done: Bản sao lưu gần nhất trên Google Sheets: {_sl}")
             st.caption("Phải có tài khoản mới vào được app; mọi lần xếp lịch và chỉnh giờ đều ghi tên người làm vào nhật ký. "
                        "Mật khẩu ban đầu **trùng với tên tài khoản**, lần đăng nhập đầu tiên app bắt buộc đổi. App chỉ lưu mật khẩu đã mã hóa một chiều nên admin không xem được, chỉ đặt lại được.")
             col_tk1, col_tk2 = st.columns([1, 1.6])
             with col_tk1:
                 with st.form("form_tao_tk", clear_on_submit=True):
-                    st.markdown("**➕ Tạo tài khoản mới**")
+                    st.markdown("**:material/person_add: Tạo tài khoản mới**")
                     tk_moi = clean_str(st.text_input("Tên tài khoản", placeholder="vd: bsvy", help="3–30 ký tự: chữ không dấu, số, dấu . _ -")).lower()
                     tk_ten = clean_str(st.text_input("Họ và tên", placeholder="vd: BS. Nguyễn Văn A"))
                     if st.form_submit_button("Tạo tài khoản", type="primary", use_container_width=True):
@@ -1791,34 +1849,35 @@ if st.session_state.is_admin:
                         if loi_tk: st.error(loi_tk)
                         else:
                             ghi_nhat_ky("Tạo tài khoản", f"{tk_moi} ({tk_ten})")
-                            st.session_state.tk_msg = f"✅ Đã tạo tài khoản **{tk_moi}**, mật khẩu ban đầu là **{tk_moi}**."
+                            st.session_state.tk_msg = f":material/check_circle: Đã tạo tài khoản **{tk_moi}**, mật khẩu ban đầu là **{tk_moi}**."
                             st.rerun()
             with col_tk2:
-                st.markdown("**📋 Danh sách tài khoản**")
+                st.markdown("**:material/list_alt: Danh sách tài khoản**")
                 try: ds_tk = doc_tai_khoan()['users']
                 except RuntimeError as e: ds_tk = {}; st.error(str(e))
                 if not ds_tk: st.info("Chưa có tài khoản nào.")
                 else:
                     st.dataframe(pd.DataFrame([{
-                        'Tài khoản': k, 'Họ và tên': v['ten'], 'Trạng thái': "🔒 Đang khóa" if v.get('khoa') else "✅ Hoạt động",
+                        'Tài khoản': k, 'Họ và tên': v['ten'], 'Trạng thái': "Đang khóa" if v.get('khoa') else "Hoạt động",
                         'Mật khẩu': "Mặc định" if v.get('mac_dinh') else "Đã tự đổi", 'Ngày tạo': clean_str(v.get('tao_luc'))[:10]
                     } for k, v in sorted(ds_tk.items())]), hide_index=True, use_container_width=True)
                     tk_chon = st.selectbox("Chọn tài khoản", options=sorted(ds_tk), format_func=lambda k: f"{k} – {ds_tk[k]['ten']}", key="tk_chon")
                     dang_khoa = ds_tk[tk_chon].get('khoa')
                     col_q1, col_q2, col_q3 = st.columns(3)
                     viec_tk = None
-                    if col_q1.button("🔁 Đặt lại mật khẩu", use_container_width=True, help="Mật khẩu trở về trùng với tên tài khoản"):
-                        viec_tk = ("Đặt lại mật khẩu", lambda us: dat_mat_khau(us[tk_chon], tk_chon, True), f"✅ Mật khẩu của **{tk_chon}** đã trở về mặc định là **{tk_chon}**.")
-                    if col_q2.button("🔓 Mở khóa" if dang_khoa else "🔒 Khóa", use_container_width=True):
-                        viec_tk = ("Mở khóa tài khoản" if dang_khoa else "Khóa tài khoản", lambda us: us[tk_chon].update(khoa=not dang_khoa), f"✅ Đã {'mở khóa' if dang_khoa else 'khóa'} tài khoản **{tk_chon}**.")
-                    with col_q3.popover("🗑️ Xóa", use_container_width=True):
+                    if col_q1.button(":material/lock_reset: Đặt lại mật khẩu", use_container_width=True, help="Mật khẩu trở về trùng với tên tài khoản"):
+                        viec_tk = ("Đặt lại mật khẩu", lambda us: dat_mat_khau(us[tk_chon], tk_chon, True), f":material/check_circle: Mật khẩu của **{tk_chon}** đã trở về mặc định là **{tk_chon}**.")
+                    if col_q2.button(":material/lock_open: Mở khóa" if dang_khoa else ":material/lock: Khóa", use_container_width=True):
+                        viec_tk = ("Mở khóa tài khoản" if dang_khoa else "Khóa tài khoản", lambda us: us[tk_chon].update(khoa=not dang_khoa), f":material/check_circle: Đã {'mở khóa' if dang_khoa else 'khóa'} tài khoản **{tk_chon}**.")
+                    with col_q3.popover(":material/delete: Xóa", use_container_width=True):
                         st.write(f"Xóa hẳn tài khoản **{tk_chon}**? Nhật ký cũ vẫn giữ tên người này.")
                         if st.button("Xác nhận xóa", type="primary", key=f"xoa_tk_{tk_chon}"):
-                            viec_tk = ("Xóa tài khoản", lambda us: us.pop(tk_chon) and None, f"✅ Đã xóa tài khoản **{tk_chon}**.")
+                            viec_tk = ("Xóa tài khoản", lambda us: us.pop(tk_chon) and None, f":material/check_circle: Đã xóa tài khoản **{tk_chon}**.")
                     if viec_tk:
                         loi_tk = sua_tai_khoan(lambda us: viec_tk[1](us) if tk_chon in us else "Tài khoản không còn tồn tại.")
                         if loi_tk: st.error(loi_tk)
                         else:
+                            if viec_tk[0] == "Xóa tài khoản": luu_anh(tk_chon, "")
                             ghi_nhat_ky(viec_tk[0], f"{tk_chon} ({ds_tk[tk_chon]['ten']})")
                             st.session_state.tk_msg = viec_tk[2]
                             st.rerun()
@@ -1850,7 +1909,7 @@ if st.session_state.is_admin:
                     "Ghi_Chu": st.column_config.TextColumn("Ghi chú"),
                 }
             )
-            if st.button("💾 Lưu cấu hình Thủ thuật", type="primary", key="admin_save_ts"):
+            if st.button(":material/save: Lưu cấu hình Thủ thuật", type="primary", key="admin_save_ts"):
                 df_clean = normalize_thongso_df(edited_ts.drop(columns=['STT', 'Tong_Thoi_Gian'], errors='ignore'))
                 new_cfg = dict(admin_cfg)
                 new_cfg["thong_so"] = df_clean.to_dict('records')
@@ -1860,7 +1919,7 @@ if st.session_state.is_admin:
                 st.session_state.may_data = normalize_may(st.session_state.may_data, cfg=new_cfg)
                 st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
                 st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
-                msg = "✅ Đã lưu thông số Thủ thuật làm mặc định. Thuật toán sẽ xếp lịch theo cấu hình mới này."
+                msg = ":material/check_circle: Đã lưu thông số Thủ thuật làm mặc định. Thuật toán sẽ xếp lịch theo cấu hình mới này."
                 if err: msg += f" (Lưu ý: không ghi đè được data.xlsx do file đang mở: {err})"
                 st.session_state.admin_save_msg = msg
                 st.rerun()
@@ -1884,7 +1943,7 @@ if st.session_state.is_admin:
             )
             col_am1, col_am2 = st.columns(2)
             apply_today = col_am1.checkbox("Áp dụng ngay số lượng mặc định mới cho ngày hôm nay", value=True, key="admin_apply_may_today")
-            if col_am2.button("💾 Lưu cấu hình Máy mặc định", type="primary", use_container_width=True, key="admin_save_may"):
+            if col_am2.button(":material/save: Lưu cấu hình Máy mặc định", type="primary", use_container_width=True, key="admin_save_may"):
                 new_mach = {}
                 for _, r_md in edited_m_def.iterrows():
                     mk = clean_str(r_md.get("Ten_May", ""))
@@ -1908,13 +1967,13 @@ if st.session_state.is_admin:
                     st.session_state.may_data = normalize_may(st.session_state.may_data, cfg=new_cfg)
                 st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
                 st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
-                st.session_state.admin_save_msg = "✅ Đã lưu số lượng máy mặc định mới (không tự reset lại)."
+                st.session_state.admin_save_msg = ":material/check_circle: Đã lưu số lượng máy mặc định mới (không tự reset lại)."
                 st.rerun()
 
         with tab_rule:
             col_r1, col_r2 = st.columns(2)
             with col_r1:
-                st.markdown("**⏱️ Quy tắc Thời gian Xếp lịch**")
+                st.markdown("**:material/timer: Quy tắc Thời gian Xếp lịch**")
                 in_tg_kham = st.number_input("Thời gian Khám bệnh (phút / BN)", min_value=1, max_value=60, value=TG_KHAM, step=1, key="adm_tg_kham")
                 in_tg_sau_kham = st.number_input("Thời gian chờ sau khám bệnh trước khi làm thủ thuật (phút)", min_value=0, max_value=60, value=TG_SAU_KHAM, step=1, key="adm_tg_sau_kham")
                 in_tg_buffer = st.number_input("Thời gian chuyển tiếp giữa 2 lượt thủ thuật (phút)", min_value=0, max_value=30, value=TG_BUFFER, step=1, key="adm_tg_buf")
@@ -1922,7 +1981,7 @@ if st.session_state.is_admin:
                 in_lunch_e = st.text_input("Kết thúc nghỉ trưa (HH:MM)", value=LUNCH_END, key="adm_le")
 
             with col_r2:
-                st.markdown("**🕒 Khung giờ Ca làm việc mặc định**")
+                st.markdown("**:material/schedule: Khung giờ Ca làm việc mặc định**")
                 in_sang_s = st.text_input("Ca Sáng — Bắt đầu", value=CA_DEFAULTS["Sáng"][0], key="adm_ss")
                 in_sang_e = st.text_input("Ca Sáng — Tan ca", value=CA_DEFAULTS["Sáng"][1], key="adm_se")
                 in_chieu_s = st.text_input("Ca Chiều — Bắt đầu", value=CA_DEFAULTS["Chiều"][0], key="adm_cs")
@@ -1932,7 +1991,7 @@ if st.session_state.is_admin:
                 in_ot_def = st.text_input("Khung Tăng ca mặc định", value=DEFAULT_OT, key="adm_ot")
 
             col_rb1, col_rb2 = st.columns([2, 1])
-            if col_rb1.button("💾 Lưu Quy tắc Thời gian", type="primary", use_container_width=True, key="admin_save_rules"):
+            if col_rb1.button(":material/save: Lưu Quy tắc Thời gian", type="primary", use_container_width=True, key="admin_save_rules"):
                 new_rules = {
                     "tg_kham_phut": int(in_tg_kham),
                     "tg_cho_sau_kham_phut": int(in_tg_sau_kham),
@@ -1951,10 +2010,10 @@ if st.session_state.is_admin:
                 new_cfg["rules"] = new_rules
                 save_admin_config(new_cfg, sync_excel=False)
                 st.session_state.admin_cfg = new_cfg
-                st.session_state.admin_save_msg = "✅ Đã cập nhật Quy tắc thời gian xếp lịch!"
+                st.session_state.admin_save_msg = ":material/check_circle: Đã cập nhật Quy tắc thời gian xếp lịch!"
                 st.rerun()
 
-            with col_rb2.popover("🔄 Khôi phục thông số chuẩn", use_container_width=True):
+            with col_rb2.popover(":material/restart_alt: Khôi phục thông số chuẩn", use_container_width=True):
                 st.write("Đưa **toàn bộ** thủ thuật, số máy và quy tắc thời gian về mặc định ban đầu? Các thay đổi admin đã lưu sẽ mất.")
                 if st.button("Đồng ý khôi phục", type="primary", use_container_width=True, key="admin_reset_all"):
                     reset_cfg = {
@@ -1969,15 +2028,15 @@ if st.session_state.is_admin:
                     st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
                     st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
                     save_may_data_db(st.session_state.may_data, date_str)
-                    st.session_state.admin_save_msg = "✅ Đã khôi phục toàn bộ thông số thủ thuật, máy móc và quy tắc thời gian về chuẩn mặc định."
+                    st.session_state.admin_save_msg = ":material/check_circle: Đã khôi phục toàn bộ thông số thủ thuật, máy móc và quy tắc thời gian về chuẩn mặc định."
                     st.rerun()
 
-            st.caption("🔑 Đổi mật khẩu admin: bấm vào tên tài khoản ở góc trên bên phải, mục **Đổi mật khẩu**.")
+            st.caption(":material/key: Đổi mật khẩu admin: bấm vào tên tài khoản ở góc trên bên phải, mục **Đổi mật khẩu**.")
 else:
-    with st.expander("📋 Tra cứu nhanh Danh mục Thủ thuật & Quy tắc Thời gian"):
+    with st.expander(":material/menu_book: Tra cứu nhanh Danh mục Thủ thuật & Quy tắc Thời gian"):
         df_ro = df_thongso.copy()
         df_ro['Tổng (phút)'] = df_ro['Thoi_Gian_Thao_Tac_Phut'] + df_ro['Thoi_Gian_Cho_Phut']
-        df_ro['Thứ tự'] = df_ro['Xep_Cuoi'].map(lambda x: "⏳ Xếp sau các thủ thuật khác" if x else "Bình thường")
+        df_ro['Thứ tự'] = df_ro['Xep_Cuoi'].map(lambda x: "Xếp sau các thủ thuật khác" if x else "Bình thường")
         df_ro_view = df_ro[['Ma_Thu_Thuat', 'Ten_Thu_Thuat', 'Thoi_Gian_Thao_Tac_Phut', 'Thoi_Gian_Cho_Phut', 'Tổng (phút)', 'Nguoi_Phu_Trach', 'Yeu_Cau_May_Moc', 'Thứ tự']].rename(
             columns={
                 'Ma_Thu_Thuat': 'Mã', 'Ten_Thu_Thuat': 'Tên thủ thuật',
@@ -1987,7 +2046,7 @@ else:
         ).reset_index(drop=True)
         df_ro_view.insert(0, 'STT', range(1, len(df_ro_view) + 1))
         st.dataframe(df_ro_view, hide_index=True, use_container_width=True)
-        st.caption(f"ℹ️ Quy tắc: Khám bệnh **{TG_KHAM}p** · Làm thủ thuật sau khám bệnh **{TG_SAU_KHAM}p** · Giãn cách chuyển lượt **{TG_BUFFER}p**. Chỉ tài khoản **Admin** được thay đổi các thông số này.")
+        st.caption(f":material/info: Quy tắc: Khám bệnh **{TG_KHAM}p** · Làm thủ thuật sau khám bệnh **{TG_SAU_KHAM}p** · Giãn cách chuyển lượt **{TG_BUFFER}p**. Chỉ tài khoản **Admin** được thay đổi các thông số này.")
 
 # ==========================================
 # KHU VỰC 1: QUẢN LÝ NHÂN SỰ (MENU XỔ XUỐNG)
@@ -1995,14 +2054,14 @@ else:
 with st.container(border=True, key="sec_block_01"):
     section_header("01", "CẬP NHẬT NHÂN SỰ LÀM VIỆC", f"{_n_bs} BS · {_n_ktv} KTV đang trực", "#0284C7", accent="blue")
 
-    with st.expander(f"👥 Bấm để mở / thu gọn danh sách nhân sự làm việc ({_n_bs} BS · {_n_ktv} KTV đang trực)", expanded=False):
-        tab_ns_list, tab_ns_manage = st.tabs(["📋 Bảng phân công nhân sự hôm nay", "⚙️ Thêm mới / Xóa nhân sự"])
+    with st.expander(f":material/groups: Bấm để mở / thu gọn danh sách nhân sự làm việc ({_n_bs} BS · {_n_ktv} KTV đang trực)", expanded=False):
+        tab_ns_list, tab_ns_manage = st.tabs([":material/table_view: Bảng phân công nhân sự hôm nay", ":material/manage_accounts: Thêm mới / Xóa nhân sự"])
 
         with tab_ns_list:
             ns_display = st.session_state.ns_data.copy()
             ns_display.insert(0, 'STT', range(1, len(ns_display) + 1))
 
-            st.caption(f"⏱️ App xếp lịch trong khung **Giờ bắt đầu → Giờ tan ca** (bỏ qua giờ nghỉ trưa {LUNCH_START}–{LUNCH_END} trừ khi cài khung giờ nằm trong giờ trưa hoặc sau 17:00). "
+            st.caption(f":material/timer: App xếp lịch trong khung **Giờ bắt đầu → Giờ tan ca** (bỏ qua giờ nghỉ trưa {LUNCH_START}–{LUNCH_END} trừ khi cài khung giờ nằm trong giờ trưa hoặc sau 17:00). "
                        f"Đổi 'Ca làm' sẽ tự điền giờ mặc định. Tích **Tăng ca** để dồn ca vượt giờ vào khung tăng ca (Vd: {DEFAULT_OT}).")
             edited_ns = st.data_editor(
                 ns_display, key=f"ns_editor_widget_{st.session_state.get('ns_ver', 0)}",
@@ -2038,7 +2097,7 @@ with st.container(border=True, key="sec_block_01"):
                 if changed or need_refresh: st.rerun()
 
         with tab_ns_manage:
-            st.markdown("**➕ Thêm nhân viên mới**")
+            st.markdown("**:material/person_add: Thêm nhân viên mới**")
             col_n1, col_n2, col_n3 = st.columns([2, 1, 1])
             with col_n1: new_ten = st.text_input("Họ và Tên Nhân viên", key="new_staff_name")
             with col_n2: new_role = st.selectbox("Vai trò", ["Bác sĩ", "Kỹ thuật viên"], key="new_staff_role")
@@ -2057,7 +2116,7 @@ with st.container(border=True, key="sec_block_01"):
                         st.rerun()
 
             st.divider()
-            st.markdown("**🗑️ Xóa nhân viên**")
+            st.markdown("**:material/person_remove: Xóa nhân viên**")
             col_d1, col_d2, col_d3 = st.columns([2, 1, 1])
             with col_d1: nv_xoa = st.selectbox("Chọn nhân viên cần xóa:", options=["-- Chọn --"] + st.session_state.ns_data['Ten_Nhan_Vien'].tolist(), key="del_staff_name")
             with col_d2:
@@ -2071,9 +2130,9 @@ with st.container(border=True, key="sec_block_01"):
 
     for _, r in st.session_state.ns_data[st.session_state.ns_data['Di_Lam'] == True].iterrows():
         if r['Gio_Tan_Ca'] <= r['Gio_Bat_Dau']:
-            st.warning(f"⚠️ {chu_md(r['Ten_Nhan_Vien'])}: Giờ tan ca ({r['Gio_Tan_Ca']}) phải sau Giờ bắt đầu ({r['Gio_Bat_Dau']}) — nhân viên này sẽ không được xếp lịch trong giờ.")
+            st.warning(f":material/warning: {chu_md(r['Ten_Nhan_Vien'])}: Giờ tan ca ({r['Gio_Tan_Ca']}) phải sau Giờ bắt đầu ({r['Gio_Bat_Dau']}) — nhân viên này sẽ không được xếp lịch trong giờ.")
         if r['Tang_Ca'] and not parse_time_ranges(r['Gio_Tang_Ca']):
-            st.warning(f"⚠️ {chu_md(r['Ten_Nhan_Vien'])}: Giờ tăng ca chưa hợp lệ (Vd đúng: {DEFAULT_OT}).")
+            st.warning(f":material/warning: {chu_md(r['Ten_Nhan_Vien'])}: Giờ tăng ca chưa hợp lệ (Vd đúng: {DEFAULT_OT}).")
 
     active_staff = st.session_state.ns_data[st.session_state.ns_data['Di_Lam'] == True]
     ktv_list = active_staff[active_staff['Ma_Nhan_Vien'].str.startswith('ktv-')]['Ma_Nhan_Vien'].tolist()
@@ -2081,7 +2140,7 @@ with st.container(border=True, key="sec_block_01"):
     ten_nv_dict = dict(zip(st.session_state.ns_data['Ma_Nhan_Vien'], st.session_state.ns_data['Ten_Nhan_Vien']))
 
     if not ktv_list or not bs_list:
-        st.warning("⚠️ Hệ thống cần ít nhất 1 BS và 1 KTV đánh dấu 'Đi làm' để tiếp tục.")
+        st.warning(":material/warning: Hệ thống cần ít nhất 1 BS và 1 KTV đánh dấu 'Đi làm' để tiếp tục.")
         st.stop()
 
 # ==========================================
@@ -2091,7 +2150,7 @@ st.session_state.bn_list = sanitize_bn_list(st.session_state.bn_list)
 st.session_state.bn_list.sort(key=lambda x: x.get('Created_At', 0))
 bs_all_codes = [c for c in st.session_state.ns_data['Ma_Nhan_Vien'] if str(c).startswith('bs-')]
 is_weekend = selected_date.weekday() >= 5
-KHAM_LABEL = f"🩺 Khám bệnh (xếp {TG_KHAM}p khám, làm thủ thuật sau {TG_SAU_KHAM}p)"
+KHAM_LABEL = f":material/stethoscope: Khám bệnh (xếp {TG_KHAM}p khám, làm thủ thuật sau {TG_SAU_KHAM}p)"
 
 def bo_khoa_theo_bs(ma_bn, bs_cu):
     """BN đổi bác sĩ phụ trách: các lượt chỉnh tay đang gắn bác sĩ cũ phải chuyển sang bác sĩ mới khi xếp lại."""
@@ -2244,8 +2303,9 @@ def ma_da_dung():
     df = st.session_state.get('df_schedule')
     return ma | (set(df['Ma_BN'].astype(str)) if df is not None and not df.empty else set())
 
-IMPORT_MODE_ADD = "➕ Thêm vào danh sách hiện tại"
-IMPORT_MODE_REPLACE = "♻️ Thay thế toàn bộ danh sách hiện tại"
+NGUON_NGAY = ":material/calendar_month: Chọn từ ngày đã lưu trong app"
+IMPORT_MODE_ADD = ":material/add: Thêm vào danh sách hiện tại"
+IMPORT_MODE_REPLACE = ":material/sync: Thay thế toàn bộ danh sách hiện tại"
 
 def do_import(df_sel, mode, skip_dup_name):
     # Chạy trước thân script nên phải tự lấy danh sách mới nhất, phòng phiên khác vừa thêm BN
@@ -2279,7 +2339,7 @@ def do_import(df_sel, mode, skip_dup_name):
     st.session_state.bn_list = sanitize_bn_list(base)
     save_bn_data_db(st.session_state.bn_list, date_str)
     st.session_state.import_open = False
-    msg = f"✅ Đã nhập {added} bệnh nhân vào ngày {selected_date.strftime('%d/%m/%Y')}."
+    msg = f":material/check_circle: Đã nhập {added} bệnh nhân vào ngày {selected_date.strftime('%d/%m/%Y')}."
     if dups: msg += f" Bỏ qua {len(dups)} BN đã có sẵn: {', '.join(dups)}."
     st.session_state.import_msg = msg
 
@@ -2291,7 +2351,7 @@ with st.container(border=True, key="sec_block_02"):
 
     col_form, col_table = st.columns([1, 1.55])
     with col_form:
-        st.markdown("#### ➕ Thêm Bệnh Nhân Mới")
+        st.markdown("#### :material/person_add: Thêm Bệnh Nhân Mới")
         with st.container(border=True):
             with st.form("form_nhap_bn", clear_on_submit=True):
                 ten_bn = st.text_input("Tên Bệnh Nhân (Bắt buộc)")
@@ -2303,9 +2363,9 @@ with st.container(border=True, key="sec_block_02"):
                 bs_kham = st.selectbox("Bác sĩ phụ trách", options=bs_list, format_func=lambda x: ten_nv_dict.get(x, x))
                 kham_benh = st.checkbox(KHAM_LABEL, value=not is_weekend,
                                         help="Bỏ chọn nếu BN chỉ làm thủ thuật theo y lệnh đã có (VD: Thứ 7, Chủ nhật).")
-                if is_weekend: st.caption(f"ℹ️ {WEEKDAY_VN[selected_date.weekday()]}: mặc định KHÔNG khám, chỉ làm thủ thuật theo y lệnh cũ.")
+                if is_weekend: st.caption(f":material/info: {WEEKDAY_VN[selected_date.weekday()]}: mặc định KHÔNG khám, chỉ làm thủ thuật theo y lệnh cũ.")
                 y_lenh_chon = st.multiselect("Chỉ định Thủ thuật", options=danh_sach_thu_thuat)
-                uu_tien_chon = st.multiselect("⭐ Thủ thuật ưu tiên (xếp trước, trong giờ hành chính)", options=danh_sach_thu_thuat,
+                uu_tien_chon = st.multiselect(":material/star: Thủ thuật ưu tiên (xếp trước, trong giờ hành chính)", options=danh_sach_thu_thuat,
                                               help="Thủ thuật ưu tiên chưa có trong 'Chỉ định Thủ thuật' sẽ được tự thêm vào y lệnh.")
 
                 if st.form_submit_button("Lập Hồ Sơ", type="primary", use_container_width=True):
@@ -2328,35 +2388,35 @@ with st.container(border=True, key="sec_block_02"):
                         st.rerun()
 
     with col_table:
-        st.markdown("#### 📋 Bệnh Nhân Đang Nằm Viện")
+        st.markdown("#### :material/list_alt: Bệnh Nhân Đang Nằm Viện")
         with st.container(border=True):
             if len(st.session_state.bn_list) > 0:
                 df_hienthi = pd.DataFrame(st.session_state.bn_list)
                 if 'Uu_Tien' not in df_hienthi.columns: df_hienthi['Uu_Tien'] = ""
                 df_hienthi['BS_Kham'] = df_hienthi['BS_Kham'].map(lambda x: ten_nv_dict.get(x, x))
                 df_hienthi.insert(0, 'STT', range(1, len(df_hienthi) + 1))
-                st.dataframe(df_hienthi[['STT', 'Ma_BN', 'Ten_BN', 'Kham_Benh', 'Gio_Kham', 'Gio_Ra_Vien', 'BS_Kham', 'Y_Lenh', 'Uu_Tien']].rename(columns={'Gio_Ra_Vien': 'Hẹn về', 'Gio_Kham': 'Giờ khám', 'Uu_Tien': '⭐ Ưu tiên'}),
+                st.dataframe(df_hienthi[['STT', 'Ma_BN', 'Ten_BN', 'Kham_Benh', 'Gio_Kham', 'Gio_Ra_Vien', 'BS_Kham', 'Y_Lenh', 'Uu_Tien']].rename(columns={'Ma_BN': 'Mã BN', 'Ten_BN': 'Tên BN', 'BS_Kham': 'BS khám', 'Y_Lenh': 'Y lệnh', 'Gio_Ra_Vien': 'Hẹn về', 'Gio_Kham': 'Giờ khám', 'Uu_Tien': 'Ưu tiên'}),
                              column_config={"Kham_Benh": st.column_config.CheckboxColumn("Khám")},
                              hide_index=True, use_container_width=True, height=220)
 
                 n_kham = sum(1 for b in st.session_state.bn_list if b.get('Kham_Benh', True))
-                st.caption(f"🩺 Có khám: **{n_kham}** BN · Chỉ làm thủ thuật: **{len(st.session_state.bn_list) - n_kham}** BN")
+                st.caption(f":material/stethoscope: Có khám: **{n_kham}** BN · Chỉ làm thủ thuật: **{len(st.session_state.bn_list) - n_kham}** BN")
                 col_k1, col_k2, col_k3 = st.columns(3)
-                if col_k1.button("🩺 Tất cả CÓ khám", use_container_width=True):
+                if col_k1.button(":material/stethoscope: Tất cả CÓ khám", use_container_width=True):
                     for b in st.session_state.bn_list: b['Kham_Benh'] = True
                     save_bn_data_db(st.session_state.bn_list, date_str)
                     st.rerun()
-                if col_k2.button("🚫 Tất cả KHÔNG khám", use_container_width=True):
+                if col_k2.button(":material/block: Tất cả KHÔNG khám", use_container_width=True):
                     for b in st.session_state.bn_list: b['Kham_Benh'] = False
                     save_bn_data_db(st.session_state.bn_list, date_str)
                     st.rerun()
                 buf_bn = io.BytesIO()
                 with pd.ExcelWriter(buf_bn, engine='openpyxl') as writer: build_bn_export_df(st.session_state.bn_list).to_excel(writer, index=False, sheet_name='Danh_Sach_BN')
-                col_k3.download_button("📤 Xuất DS BN", data=buf_bn.getvalue(), file_name=f"DanhSach_BN_{selected_date.strftime('%d%m%Y')}.xlsx", use_container_width=True)
+                col_k3.download_button(":material/download: Xuất DS BN", data=buf_bn.getvalue(), file_name=f"DanhSach_BN_{selected_date.strftime('%d%m%Y')}.xlsx", use_container_width=True)
 
-                with st.expander("✏️ Điều chỉnh Y Lệnh, Ưu tiên hoặc Cho Ra Viện"):
+                with st.expander(":material/edit: Điều chỉnh Y Lệnh, Ưu tiên hoặc Cho Ra Viện"):
                     _bn_labels = [f"{b['Ma_BN']} - {b['Ten_BN']}" for b in st.session_state.bn_list]
-                    edit_idx = st.selectbox("🔍 Chọn Bệnh nhân:", options=range(len(_bn_labels)), format_func=lambda i, lbls=_bn_labels: lbls[i])
+                    edit_idx = st.selectbox(":material/search: Chọn Bệnh nhân:", options=range(len(_bn_labels)), format_func=lambda i, lbls=_bn_labels: lbls[i])
                     selected_bn = st.session_state.bn_list[edit_idx]
                     # Khóa ô nhập theo đúng BN và nội dung hồ sơ, để phần sửa dở của BN này không hiện sang BN khác
                     _ke = hashlib.md5(json.dumps(selected_bn, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()[:12]
@@ -2373,12 +2433,12 @@ with st.container(border=True, key="sec_block_02"):
                     edit_kb = st.checkbox(KHAM_LABEL, value=selected_bn.get('Kham_Benh', True), key=f"edit_kb_{_ke}")
                     edit_yl = st.multiselect("Thêm/Bớt Thủ thuật:", options=danh_sach_thu_thuat, default=current_yl, key=f"edit_yl_{_ke}")
                     cur_ut = get_uu_tien(selected_bn)
-                    edit_ut = st.multiselect("⭐ Thủ thuật ưu tiên (xếp trước, trong giờ hành chính):", options=edit_yl,
+                    edit_ut = st.multiselect(":material/star: Thủ thuật ưu tiên (xếp trước, trong giờ hành chính):", options=edit_yl,
                                              default=[t for t in edit_yl if t in cur_ut], key=f"edit_ut_{_ke}_{abs(hash(tuple(edit_yl)))}")
 
                     col_btn1, col_btn2 = st.columns(2)
-                    bam_luu = col_btn1.button("💾 Cập nhật", type="primary", use_container_width=True)
-                    bam_ra = col_btn2.button("🏥 Ra viện", type="secondary", use_container_width=True)
+                    bam_luu = col_btn1.button(":material/save: Cập nhật", type="primary", use_container_width=True)
+                    bam_ra = col_btn2.button(":material/door_open: Ra viện", type="secondary", use_container_width=True)
                     if vua_dong_bo and (bam_luu or bam_ra):
                         st.warning("Danh sách vừa được một phiên khác cập nhật. Vui lòng kiểm tra lại bệnh nhân đang chọn rồi bấm lần nữa.")
                     elif bam_luu and not edit_ten.strip(): st.error("Vui lòng nhập tên Bệnh nhân!")
@@ -2401,13 +2461,13 @@ with st.container(border=True, key="sec_block_02"):
             else:
                 st.info("Khoa hiện không có bệnh nhân.")
 
-    if st.toggle("📥 Nhập danh sách bệnh nhân từ ngày khác / file Excel", key="import_open"):
+    if st.toggle(":material/upload_file: Nhập danh sách bệnh nhân từ ngày khác / file Excel", key="import_open"):
         with st.container(border=True):
-            src = st.radio("Nguồn dữ liệu:", ["📅 Chọn từ ngày đã lưu trong app", "📄 Từ file Excel"], horizontal=True, key="import_src")
+            src = st.radio("Nguồn dữ liệu:", [NGUON_NGAY, ":material/description: Từ file Excel"], horizontal=True, key="import_src")
             keep_times = st.checkbox("Giữ lại Giờ khám / Giờ ra viện của ngày cũ", value=False, key="import_keep_times")
             raw_list, src_key, warns = [], None, []
 
-            if src.startswith("📅"):
+            if src == NGUON_NGAY:
                 saved = list_saved_bn_dates()
                 if not saved:
                     st.info(f"Chưa có ngày nào được lưu (app giữ dữ liệu trong {DATA_RETENTION_DAYS} ngày gần nhất). Hãy dùng tuỳ chọn 'Từ file Excel'.")
@@ -2422,7 +2482,7 @@ with st.container(border=True, key="sec_block_02"):
                 if up is not None:
                     try:
                         raw_list, fmt = parse_import_excel(up)
-                        if fmt: st.caption(f"📄 Nhận dạng file: **{fmt}**")
+                        if fmt: st.caption(f":material/description: Nhận dạng file: **{fmt}**")
                         else: st.error("Không tìm thấy cột 'Tên Bệnh Nhân' và 'Thủ thuật' trong file.")
                     except Exception as e:
                         st.error(f"Không đọc được file Excel: {e}")
@@ -2431,7 +2491,7 @@ with st.container(border=True, key="sec_block_02"):
             if raw_list:
                 df_cand, warns = build_import_candidates(raw_list, keep_times)
                 if warns:
-                    with st.expander(f"⚠️ {len(warns)} cảnh báo khi đọc dữ liệu"):
+                    with st.expander(f":material/warning: {len(warns)} cảnh báo khi đọc dữ liệu"):
                         for w in warns: st.markdown(f"- {chu_md(w)}")
                 st.caption(f"Đánh dấu/bỏ chọn BN cần nhập. Cột 'Khám bệnh' đã đặt sẵn theo {WEEKDAY_VN[selected_date.weekday()]} "
                            f"({'không khám' if is_weekend else 'có khám'}), có thể sửa từng dòng. Y lệnh có thể chỉnh lại sau khi nhập.")
@@ -2446,7 +2506,7 @@ with st.container(border=True, key="sec_block_02"):
                         "Ten_BN": st.column_config.TextColumn("Tên BN"),
                         "BS_Ten": st.column_config.SelectboxColumn("BS phụ trách", options=[ten_nv_dict.get(c, c) for c in bs_all_codes], required=True),
                         "Y_Lenh": st.column_config.TextColumn("Thủ thuật", disabled=True),
-                        "Uu_Tien": st.column_config.TextColumn("⭐ Ưu tiên", disabled=True),
+                        "Uu_Tien": st.column_config.TextColumn("Ưu tiên", disabled=True),
                         "Kham_Benh": st.column_config.CheckboxColumn("Khám bệnh"),
                         "Gio_Kham": st.column_config.TextColumn("Giờ khám"),
                         "Gio_Ra_Vien": st.column_config.TextColumn("Giờ ra viện"),
@@ -2459,7 +2519,7 @@ with st.container(border=True, key="sec_block_02"):
                     skip_dup = st.checkbox("Bỏ qua BN trùng tên với danh sách hiện tại", value=True, key="import_skip_dup")
                 with col_i2:
                     st.write("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
-                    st.button(f"✅ Nhập {len(df_sel)} BN đã chọn", type="primary", use_container_width=True,
+                    st.button(f":material/check_circle: Nhập {len(df_sel)} BN đã chọn", type="primary", use_container_width=True,
                               disabled=len(df_sel) == 0, on_click=do_import, args=(df_sel, mode, skip_dup))
 
 # ==========================================
@@ -2574,8 +2634,8 @@ def luot_sang_lich(luot, bc):
     for l in sorted(luot, key=lambda l: (l.bd, l.ma_bn)):
         ten = f"Hồng ngoại {l.may_so}" if is_hong_ngoai_job(l.may, l.viec) else l.viec
         chung = dict(Base_Task=l.viec, Ma_BN=l.ma_bn, Ten_BN=l.ten_bn, Thay_Doi=l.thay_doi, Gio_Cu=l.gio_cu,
-                     Tang_Ca="⏰ Tăng ca" if l.nv in bc.co_tc and not xl.nam_trong(bc.ca.get(l.nv, ()), l.bd, l.kt) else "",
-                     Uu_Tien="⭐ Ưu tiên" if bc.uu_tien(l) else "", Chinh_Tay=l.chinh_tay, May_So=l.may_so,
+                     Tang_Ca="Tăng ca" if l.nv in bc.co_tc and not xl.nam_trong(bc.ca.get(l.nv, ()), l.bd, l.kt) else "",
+                     Uu_Tien="Ưu tiên" if bc.uu_tien(l) else "", Chinh_Tay=l.chinh_tay, May_So=l.may_so,
                      Gio_Hen='' if l.viec != xl.KHAM or l.hen is None else (l.hen or '-'))
         moc = [dau_ngay + timedelta(minutes=x) for x in (l.bd, l.kt_tt, l.kt)]
         rows.append(dict(Task=ten, Loai_Thoi_Gian="Thực hiện", Nhan_Vien=l.nv, Ten_NV_Full=bc.nv_ten(l.nv), Start=moc[0], Finish=moc[1], **chung))
@@ -2604,21 +2664,21 @@ def mo_ta_loi(loi, bc):
             cho_kham.setdefault(ma, []).append(viec)
             continue
         if ma_loi == 'kham':
-            kq.append(f"❌ **{b['ten']}**: Không kịp xếp 'Khám bệnh' trong khung giờ làm việc ({fmt_ivs(bc.ca_tc.get(b['bs'], []))}) của Bác sĩ {ten_bs}. Hãy kéo dài giờ làm (Giờ tan ca / Tăng ca) hoặc đổi bác sĩ.")
+            kq.append(f":material/cancel: **{b['ten']}**: Không kịp xếp 'Khám bệnh' trong khung giờ làm việc ({fmt_ivs(bc.ca_tc.get(b['bs'], []))}) của Bác sĩ {ten_bs}. Hãy kéo dài giờ làm (Giờ tan ca / Tăng ca) hoặc đổi bác sĩ.")
             continue
         if ma_loi == 'chinh_tay':
-            kq.append(f"❌ **{b['ten']}**: Không còn chỗ cho '{viec}' trước thủ thuật xếp cuối đã được chỉnh giờ bằng tay. Hãy dời thủ thuật xếp cuối đó muộn hơn.")
+            kq.append(f":material/cancel: **{b['ten']}**: Không còn chỗ cho '{viec}' trước thủ thuật xếp cuối đã được chỉnh giờ bằng tay. Hãy dời thủ thuật xếp cuối đó muộn hơn.")
             continue
         p = bc.dm[viec]
-        sao, khung = ("thủ thuật ưu tiên ⭐ ", bc.ca_hc) if ma_loi == 'hc' else ("", bc.ca_tc)
+        sao, khung = ("thủ thuật ưu tiên ", bc.ca_hc) if ma_loi == 'hc' else ("", bc.ca_tc)
         if p['may'] and bc.so_may.get(p['may'], 1) <= 0:
-            kq.append(f"❌ **{b['ten']}**: Không thể xếp {sao}'{viec}' do **{p['may']}** có số lượng = 0 (đang ngưng hoạt động). Vui lòng điều chỉnh số lượng máy.")
+            kq.append(f":material/cancel: **{b['ten']}**: Không thể xếp {sao}'{viec}' do **{p['may']}** có số lượng = 0 (đang ngưng hoạt động). Vui lòng điều chỉnh số lượng máy.")
             continue
         ai = f"Bác sĩ {ten_bs} ({fmt_ivs(khung.get(b['bs'], []))})" if p['vai'] == 'BS' else "đội ngũ KTV"
         may = f", tăng số lượng {p['may']} (hiện có {bc.so_may.get(p['may'], 1)} máy)" if p['may'] else ""
-        kq.append(f"❌ **{b['ten']}**: Không còn chỗ cho {sao}'{viec}' trong {'giờ hành chính' if ma_loi == 'hc' else 'khung giờ làm việc'} của {ai}. Hãy kéo dài giờ làm, thêm nhân viên{may} hoặc bấm **Xếp lại lịch mới**.")
+        kq.append(f":material/cancel: **{b['ten']}**: Không còn chỗ cho {sao}'{viec}' trong {'giờ hành chính' if ma_loi == 'hc' else 'khung giờ làm việc'} của {ai}. Hãy kéo dài giờ làm, thêm nhân viên{may} hoặc bấm **Xếp lại lịch mới**.")
     for ma, ds in cho_kham.items():
-        kq.append(f"❌ **{bc.bn[ma]['ten']}**: Chưa xếp {len(ds)} thủ thuật ({', '.join(ds)}) vì chưa có giờ khám.")
+        kq.append(f":material/cancel: **{bc.bn[ma]['ten']}**: Chưa xếp {len(ds)} thủ thuật ({', '.join(ds)}) vì chưa có giờ khám.")
     return kq
 
 def tien_hanh_xep(lam_moi):
@@ -2647,21 +2707,21 @@ with st.container(border=True, key="sec_block_03"):
     section_header("03", "XẾP LỊCH", f"Khám {TG_KHAM}p · Chờ sau khám {TG_SAU_KHAM}p · Xếp cuối: {', '.join(sorted(tt_last_set)) or 'Không'}", "#059669", accent="emerald")
 
     col_x1, col_x2 = st.columns([2, 1])
-    bam_xep = col_x1.button("🚀 TIẾN HÀNH XẾP LỊCH", type="primary", use_container_width=True,
+    bam_xep = col_x1.button(":material/event_available: TIẾN HÀNH XẾP LỊCH", type="primary", use_container_width=True,
                             help="Giữ nguyên khung giờ đã xếp, chỉ xếp thêm phần mới và dời lượt nào không còn hợp lệ.")
-    bam_moi = col_x2.button("♻️ Xếp lại lịch mới", use_container_width=True,
+    bam_moi = col_x2.button(":material/autorenew: Xếp lại lịch mới", use_container_width=True,
                             help="Bỏ lịch cũ, tính lại từ đầu để BN ít phải chờ hơn. Giờ của hầu hết BN sẽ thay đổi.")
     st.caption("**Tiến hành xếp lịch** giữ nguyên giờ của BN cũ. **Xếp lại lịch mới** bỏ lịch cũ và tính lại toàn bộ cho gọn hơn.")
 
     _la = [(b['Ten_BN'], [v for v in b['Y_Lenh'].split(", ") if v and v not in ma_thu_thuat_dict]) for b in st.session_state.bn_list]
     _la = [f"**{ten}**: {', '.join(ds)}" for ten, ds in _la if ds]
     if _la:
-        st.warning(f"⚠️ {len(_la)} BN có y lệnh không còn trong danh mục thủ thuật nên **không được xếp lịch**. Hãy chọn lại thủ thuật cho BN, hoặc nhờ admin thêm lại đúng tên cũ vào danh mục.")
+        st.warning(f":material/warning: {len(_la)} BN có y lệnh không còn trong danh mục thủ thuật nên **không được xếp lịch**. Hãy chọn lại thủ thuật cho BN, hoặc nhờ admin thêm lại đúng tên cũ vào danh mục.")
         for x in _la[:8]: st.markdown(f"- {chu_md(x)}")
         if len(_la) > 8: st.caption(f"... và {len(_la) - 8} BN khác.")
 
     if (bam_xep or bam_moi) and not st.session_state.bn_list:
-        st.warning("⚠️ Vui lòng thêm ít nhất 1 bệnh nhân trước khi xếp lịch.")
+        st.warning(":material/warning: Vui lòng thêm ít nhất 1 bệnh nhân trước khi xếp lịch.")
     elif bam_xep:
         tien_hanh_xep(lam_moi=False)
         st.rerun()
@@ -2675,7 +2735,7 @@ with st.container(border=True, key="sec_block_03"):
         _tay = 0 if _df_cu is None or 'Chinh_Tay' not in _df_cu.columns else int(((_df_cu['Chinh_Tay'].fillna("") != "") & (_df_cu['Loai_Thoi_Gian'] == "Thực hiện")).sum())
         st.warning("Xếp lại lịch mới sẽ **bỏ toàn bộ giờ đang có**" + (f", kể cả {_tay} lượt đã chỉnh tay" if _tay else "") + ". Bạn có muốn tiếp tục?")
         col_h1, col_h2 = st.columns(2)
-        if col_h1.button("♻️ Đồng ý xếp lại từ đầu", type="primary", use_container_width=True):
+        if col_h1.button(":material/autorenew: Đồng ý xếp lại từ đầu", type="primary", use_container_width=True):
             st.session_state.pop('hoi_xep_moi')
             with st.spinner("Đang tính lịch gọn nhất..."): tien_hanh_xep(lam_moi=True)
             st.rerun()
@@ -2684,8 +2744,8 @@ with st.container(border=True, key="sec_block_03"):
             st.rerun()
 
     if st.session_state.get('ket_qua_xep'):
-        st.success(f"✅ {st.session_state.ket_qua_xep}")
-    if st.session_state.get('lich_truoc') is not None and st.button("↩️ Khôi phục lịch trước khi xếp lại"):
+        st.success(f":material/check_circle: {st.session_state.ket_qua_xep}")
+    if st.session_state.get('lich_truoc') is not None and st.button(":material/undo: Khôi phục lịch trước khi xếp lại"):
         _bc = tao_boi_canh()
         luu_lich(lich_sang_luot(st.session_state.lich_truoc, _bc), _bc)
         st.session_state.lich_truoc, st.session_state.unscheduled_logs = None, []
@@ -2700,9 +2760,9 @@ with st.container(border=True, key="sec_block_03"):
         luot_ht = lich_sang_luot(df_schedule, bc_ht)
         if os.path.exists(file_ngay('sched', date_str)):
             _lan = next((d for d in doc_nhat_ky(ttl=600) if d.get('Ngay_Lich') == date_str and d.get('Hanh_Dong') in HANH_DONG_LICH), None)
-            st.caption(f"📅 Lịch ngày **{selected_date.strftime('%d/%m/%Y')}**" + (f" · cập nhật gần nhất lúc {_lan['Thoi_Gian'][11:16]} ngày {_lan['Thoi_Gian'][8:10]}/{_lan['Thoi_Gian'][5:7]} bởi **{_lan['Nguoi_Dung']}**" if _lan else ""))
+            st.caption(f":material/calendar_month: Lịch ngày **{selected_date.strftime('%d/%m/%Y')}**" + (f" · cập nhật gần nhất lúc {_lan['Thoi_Gian'][11:16]} ngày {_lan['Thoi_Gian'][8:10]}/{_lan['Thoi_Gian'][5:7]} bởi **{_lan['Nguoi_Dung']}**" if _lan else ""))
         else:
-            st.info("📅 Lịch bên dưới được chép từ ngày làm việc trước. Bấm **Tiến hành xếp lịch** để áp dụng cho ngày này.")
+            st.info(":material/calendar_month: Lịch bên dưới được chép từ ngày làm việc trước. Bấm **Tiến hành xếp lịch** để áp dụng cho ngày này.")
 
         # Danh sách BN đã thay đổi nhưng lịch chưa cập nhật theo
         _can = {(ma, v) for ma, b in bc_ht.bn.items() for v in ([xl.KHAM] if b['kham'] else []) + [t for t in b['y_lenh'] if t in bc_ht.dm]}
@@ -2710,23 +2770,23 @@ with st.container(border=True, key="sec_block_03"):
         _thieu, _du = _can - _co - st.session_state.get('loi_khoa', set()), _co - _can
         if _thieu or _du:
             _tin = ([f"{len(_thieu)} lượt của {len({m for m, _ in _thieu})} BN chưa có trong lịch"] if _thieu else []) + ([f"{len(_du)} lượt không còn trong y lệnh"] if _du else [])
-            st.info(f"🔔 Danh sách bệnh nhân đã thay đổi: {', '.join(_tin)}. Bấm **Tiến hành xếp lịch** để cập nhật, giờ của các BN khác được giữ nguyên.")
+            st.info(f":material/notifications: Danh sách bệnh nhân đã thay đổi: {', '.join(_tin)}. Bấm **Tiến hành xếp lịch** để cập nhật, giờ của các BN khác được giữ nguyên.")
 
         xung_dot = xl.kiem_tra(bc_ht, luot_ht)
         if xung_dot:
-            st.error(f"⚠️ Lịch đang có {len(xung_dot)} xung đột")
+            st.error(f":material/warning: Lịch đang có {len(xung_dot)} xung đột")
             for x in xung_dot[:8]: st.markdown(f"- {chu_md(x)}")
             if len(xung_dot) > 8: st.caption(f"... và {len(xung_dot) - 8} xung đột khác.")
-            if st.button("💡 Gợi ý cách xử lý các xung đột này"):
+            if st.button(":material/lightbulb: Gợi ý cách xử lý các xung đột này"):
                 st.session_state.nhap_chinh = {'rev': st.session_state.sched_rev, 'khoa': None}
                 st.rerun()
         _luu_y = [f"**{l.ten_bn}** – {l.viec} lúc {xl.gio(l.bd)}: {c}" for l in sorted(luot_ht, key=lambda l: l.bd) if l.khoa in _can for c in xl.canh_bao_rieng(bc_ht, l)]
         if _luu_y:
-            with st.expander(f"⏰ {len(_luu_y)} lượt cần xem lại (ngoài giờ làm việc, sau giờ ra viện...)"):
+            with st.expander(f":material/alarm: {len(_luu_y)} lượt cần xem lại (ngoài giờ làm việc, sau giờ ra viện...)"):
                 for x in _luu_y: st.markdown(f"- {chu_md(x)}")
 
         if st.session_state.get('unscheduled_logs'):
-            st.error("⚠️ CẢNH BÁO KHÔNG XẾP ĐƯỢC LỊCH (VƯỢT KHUNG GIỜ LÀM VIỆC / THIẾU MÁY)")
+            st.error(":material/warning: CẢNH BÁO KHÔNG XẾP ĐƯỢC LỊCH (VƯỢT KHUNG GIỜ LÀM VIỆC / THIẾU MÁY)")
             for log in st.session_state.unscheduled_logs:
                 st.markdown(f"- {chu_md(log)}")
 
@@ -2740,30 +2800,31 @@ with st.container(border=True, key="sec_block_03"):
             for _c in ('Thay_Doi', 'Gio_Cu', 'Tang_Ca', 'Uu_Tien', 'Chinh_Tay'):
                 if _c not in df_schedule.columns: df_schedule[_c] = ""
                 df_schedule[_c] = df_schedule[_c].fillna("").astype(str).replace("nan", "")
+                if _c in ('Tang_Ca', 'Uu_Tien'): df_schedule[_c] = df_schedule[_c].str.replace(r'^\W+', '', regex=True)      # lịch lưu trước 23/12/2026 có icon ở đầu
 
             def _change_note(r):
                 parts = []
                 if r.get('Uu_Tien'): parts.append(r['Uu_Tien'])
                 if r.get('Tang_Ca'): parts.append(r['Tang_Ca'])
                 gc = f" (cũ: {r['Gio_Cu']})" if r['Gio_Cu'] else ""
-                if r['Chinh_Tay']: parts.append(f"✍️ {r['Chinh_Tay']} chỉnh{gc}")
-                elif r['Thay_Doi'] == "Mới": parts.append("🆕 Mới")
-                elif r['Thay_Doi'] in ("Đổi giờ", "Đổi NV"): parts.append(f"⚠️ {r['Thay_Doi']}{gc}")
+                if r['Chinh_Tay']: parts.append(f"{r['Chinh_Tay']} chỉnh{gc}")
+                elif r['Thay_Doi'] == "Mới": parts.append("Mới")
+                elif r['Thay_Doi'] in ("Đổi giờ", "Đổi NV"): parts.append(f"{r['Thay_Doi']}{gc}")
                 return " · ".join(parts)
             df_schedule['Ghi_Chu_TD'] = df_schedule.apply(_change_note, axis=1)
 
             def style_schedule_table(df):
                 def hl_row(row):
-                    note = str(row.get('Ghi chú', ''))
-                    if "⚠️" in note:
+                    note = str(row.get('Ghi chú', '')).split(" · ")
+                    if any(p.startswith(("Đổi giờ", "Đổi NV")) for p in note):
                         return ['background-color: #FFFBEB; color: #B45309; font-weight: 600;'] * len(row)
-                    if "⏰" in note:
+                    if "Tăng ca" in note:
                         return ['background-color: #FFF1F2; color: #BE123C; font-weight: 600;'] * len(row)
-                    if "⭐" in note:
+                    if "Ưu tiên" in note:
                         return ['background-color: #EFF6FF; color: #1D4ED8; font-weight: 600;'] * len(row)
-                    if "✍️" in note:
+                    if any(" chỉnh" in p for p in note):
                         return ['background-color: #F5F3FF; color: #6D28D9; font-weight: 600;'] * len(row)
-                    if "🆕" in note:
+                    if "Mới" in note:
                         return ['background-color: #ECFDF5; color: #047857; font-weight: 600;'] * len(row)
                     return [''] * len(row)
                 return df.style.apply(hl_row, axis=1)
@@ -2775,8 +2836,8 @@ with st.container(border=True, key="sec_block_03"):
                 n_tay = int((_changed['Chinh_Tay'] != "").sum())
                 n_ut = sum(1 for _, r in _changed.iterrows() if r.get('Uu_Tien'))
                 n_tc = sum(1 for _, r in _changed.iterrows() if r.get('Tang_Ca'))
-                with st.expander(f"🔔 Chi tiết {len(_changed)} mục ghi chú lịch trình (⭐ {n_ut} ưu tiên · ⏰ {n_tc} tăng ca · 🆕 {n_moi} mới · ⚠️ {n_doi} đổi giờ/NV · ✍️ {n_tay} chỉnh tay)", expanded=True):
-                    st.caption("ℹ️ Thủ thuật ⭐ Ưu tiên được xếp trước trong giờ hành chính; thủ thuật ngoài giờ hành chính được phân cho nhân viên ⏰ Tăng ca; giờ của BN cũ được giữ nguyên nếu còn nằm trong khung giờ làm việc và tuân thủ quy tắc hiện hành:")
+                with st.expander(f":material/notifications: Chi tiết {len(_changed)} mục ghi chú lịch trình ({n_ut} ưu tiên · {n_tc} tăng ca · {n_moi} mới · {n_doi} đổi giờ/NV · {n_tay} chỉnh tay)", expanded=True):
+                    st.caption(":material/info: Thủ thuật ưu tiên được xếp trước trong giờ hành chính; thủ thuật ngoài giờ hành chính được phân cho nhân viên tăng ca; giờ của BN cũ được giữ nguyên nếu còn nằm trong khung giờ làm việc và tuân thủ quy tắc hiện hành:")
                     df_ch_view = _changed[['Ten_BN', 'Task', 'Ten_NV_Full', 'Start_str', 'Finish_str', 'Ghi_Chu_TD']].rename(
                         columns={'Ten_BN': 'Bệnh nhân', 'Task': 'Thủ thuật', 'Ten_NV_Full': 'Nhân viên', 'Start_str': 'Bắt đầu', 'Finish_str': 'Kết thúc', 'Ghi_Chu_TD': 'Ghi chú'}
                     ).reset_index(drop=True)
@@ -2798,7 +2859,7 @@ with st.container(border=True, key="sec_block_03"):
             with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
                 df_export.to_excel(writer, index=False, sheet_name='Lich_Trinh')
                 build_bn_export_df(st.session_state.bn_list).to_excel(writer, index=False, sheet_name='Danh_Sach_BN')
-            st.download_button("📥 TẢI XUỐNG FILE EXCEL LỊCH PHÂN CÔNG", data=buffer.getvalue(), file_name=f"Lich_YHCT_{selected_date.strftime('%d%m%Y')}.xlsx", type="primary")
+            st.download_button(":material/download: TẢI XUỐNG FILE EXCEL LỊCH PHÂN CÔNG", data=buffer.getvalue(), file_name=f"Lich_YHCT_{selected_date.strftime('%d%m%Y')}.xlsx", type="primary")
 
 # ==========================================
 # CHỈNH GIỜ TỪNG THỦ THUẬT
@@ -2828,7 +2889,7 @@ def luu_chinh_gio(bc, goc, thay, ghim, cach):
 
 if df_schedule_ready:
     with st.container(border=True, key="sec_block_edit"):
-        section_header("✍️", "CHỈNH GIỜ THỦ THUẬT", ten_nguoi_dung(), "#DB2777", accent="pink")
+        section_header(":edit", "CHỈNH GIỜ THỦ THUẬT", ten_nguoi_dung(), "#DB2777", accent="pink")
         _nhan_nv = {c: f"{ten_nv_dict.get(c, c)} ({c})" for c in bs_list + ktv_list}
         _ma_nv = {v: k for k, v in _nhan_nv.items()}
         nhap = st.session_state.get('nhap_chinh')
@@ -2839,18 +2900,18 @@ if df_schedule_ready:
             col_g1, col_g2 = st.columns(2)
             _ds_bn = sorted({l.ma_bn: l.ten_bn for l in luot_ht}.items(), key=lambda x: norm_key(x[1]))
             _ten_bn = dict(_ds_bn)
-            g_bn = col_g1.selectbox("🛏️ Bệnh nhân", options=[m for m, _ in _ds_bn], format_func=lambda m: f"{_ten_bn.get(m, m)} ({m})", key="cg_bn")
+            g_bn = col_g1.selectbox(":material/bed: Bệnh nhân", options=[m for m, _ in _ds_bn], format_func=lambda m: f"{_ten_bn.get(m, m)} ({m})", key="cg_bn")
             _ds_l = sorted((l for l in luot_ht if l.ma_bn == g_bn), key=lambda l: l.bd)
-            g_viec = col_g2.selectbox("💉 Lượt cần chỉnh", options=[l.viec for l in _ds_l], key=f"cg_viec_{g_bn}",
+            g_viec = col_g2.selectbox(":material/syringe: Lượt cần chỉnh", options=[l.viec for l in _ds_l], key=f"cg_viec_{g_bn}",
                                       format_func=lambda v: next((f"{xl.gio(l.bd)}–{xl.gio(l.kt)} · {v} · {ten_nv_dict.get(l.nv, l.nv)}" for l in _ds_l if l.viec == v), v))
             l_cu = theo_khoa[(g_bn, g_viec)]
             _la_bs = l_cu.viec == xl.KHAM or tt_role.get(l_cu.viec) == 'BS'
             _nvs = bs_list if _la_bs else ktv_list
             _kk = f"{st.session_state.sched_rev}_{g_bn}_{g_viec}"
             col_g3, col_g4, col_g5 = st.columns([1, 2, 1.2], vertical_alignment="bottom")
-            g_gio = col_g3.text_input("🕒 Giờ bắt đầu mới", value=xl.gio(l_cu.bd), key=f"cg_gio_{_kk}")
-            g_nv = col_g4.selectbox("👩‍⚕️ Nhân viên thực hiện", options=_nvs, format_func=lambda c: _nhan_nv[c], index=_nvs.index(l_cu.nv) if l_cu.nv in _nvs else 0, key=f"cg_nv_{_kk}")
-            if col_g5.button("💾 Lưu giờ mới", type="primary", use_container_width=True):
+            g_gio = col_g3.text_input(":material/schedule: Giờ bắt đầu mới", value=xl.gio(l_cu.bd), key=f"cg_gio_{_kk}")
+            g_nv = col_g4.selectbox(":material/badge: Nhân viên thực hiện", options=_nvs, format_func=lambda c: _nhan_nv[c], index=_nvs.index(l_cu.nv) if l_cu.nv in _nvs else 0, key=f"cg_nv_{_kk}")
+            if col_g5.button(":material/save: Lưu giờ mới", type="primary", use_container_width=True):
                 _g = parse_time_input(g_gio)
                 if vua_dong_bo: st.warning("Lịch vừa được một phiên khác cập nhật. Vui lòng kiểm tra lại rồi bấm lần nữa.")
                 elif not _g: st.error("Giờ chưa hợp lệ. Vui lòng nhập dạng HH:MM, ví dụ 08:30.")
@@ -2868,7 +2929,7 @@ if df_schedule_ready:
             ghim = nhap.get('ghim')
             thay_ghim = {ghim.khoa: ghim} if ghim else {}
             if ghim: st.markdown(f"**Đang chỉnh:** {chu_md(mo_ta_doi(theo_khoa[ghim.khoa], ghim))}")
-            for c in (xl.canh_bao_rieng(bc_ht, ghim) if ghim else []): st.warning(f"⚠️ Giờ mới {chu_md(c)}.")
+            for c in (xl.canh_bao_rieng(bc_ht, ghim) if ghim else []): st.warning(f":material/warning: Giờ mới {chu_md(c)}.")
             goi_y = xl.de_xuat(bc_ht, luot_ht, ghim)
             if goi_y:
                 bang, thay_bang, loi_bang = [], dict(thay_ghim), []
@@ -2876,15 +2937,15 @@ if df_schedule_ready:
                 for g in goi_y:
                     m = g.moi or g.cu
                     bang.append({'Bệnh nhân': g.cu.ten_bn, 'Lượt': g.cu.viec, 'Giờ cũ': xl.gio(g.cu.bd), 'Giờ mới': xl.gio(m.bd), 'Nhân viên mới': _nv_hien(m.nv),
-                                 'Vì sao bị ảnh hưởng': ("" if g.moi else "❌ Chưa tìm được giờ trống. ") + g.ly_do, 'Nhân viên cũ': ten_nv_dict.get(g.cu.nv, g.cu.nv)})
+                                 'Vì sao bị ảnh hưởng': ("" if g.moi else "Chưa tìm được giờ trống. ") + g.ly_do, 'Nhân viên cũ': ten_nv_dict.get(g.cu.nv, g.cu.nv)})
                 st.markdown(f"**{len(goi_y)} lượt khác bị ảnh hưởng.** App đã điền sẵn giờ gần giờ cũ nhất còn trống; bạn có thể sửa cột *Giờ mới* và *Nhân viên mới*:")
                 sua = st.data_editor(pd.DataFrame(bang), hide_index=True, use_container_width=True, num_rows="fixed",
                                      key=f"cg_bang_{nhap['rev']}_{nhap['khoa']}_{ghim.bd if ghim else ''}",
                                      disabled=['Bệnh nhân', 'Lượt', 'Giờ cũ', 'Vì sao bị ảnh hưởng', 'Nhân viên cũ'],
-                                     column_config={'Nhân viên mới': st.column_config.SelectboxColumn("Nhân viên mới ✏️", options=list(_ma_nv), required=True),
-                                                    'Giờ mới': st.column_config.TextColumn("Giờ mới ✏️", required=True)})
+                                     column_config={'Nhân viên mới': st.column_config.SelectboxColumn("Nhân viên mới (sửa được)", options=list(_ma_nv), required=True),
+                                                    'Giờ mới': st.column_config.TextColumn("Giờ mới (sửa được)", required=True)})
                 if any(not g.moi for g in goi_y):
-                    st.caption("❌ là lượt không còn chỗ trống phù hợp với giờ bạn vừa chọn. Hãy bấm **Hủy** rồi chọn giờ khác, hoặc tự nhập giờ cho lượt đó.")
+                    st.caption("Dòng ghi *Chưa tìm được giờ trống* là lượt không còn chỗ trống phù hợp với giờ bạn vừa chọn. Hãy bấm **Hủy** rồi chọn giờ khác, hoặc tự nhập giờ cho lượt đó.")
                 da_sua = False
                 for g, (_, d) in zip(goi_y, sua.iterrows()):
                     _g, nv = parse_time_input(d['Giờ mới']), _ma_nv.get(d['Nhân viên mới'], g.cu.nv)
@@ -2904,23 +2965,23 @@ if df_schedule_ready:
                 if con_lai:
                     st.warning(f"Theo giờ trong bảng, lịch vẫn còn {len(con_lai)} xung đột:")
                     for x in con_lai[:6]: st.markdown(f"- {chu_md(x)}")
-                elif not loi_bang: st.success("✅ Theo giờ trong bảng, lịch không còn xung đột.")
+                elif not loi_bang: st.success(":material/check_circle: Theo giờ trong bảng, lịch không còn xung đột.")
 
                 col_l1, col_l2, col_l3, col_l4 = st.columns([1.4, 1.4, 1.3, 0.8])
                 tu_dong = {**thay_ghim, **{g.cu.khoa: g.moi for g in goi_y if g.moi}}
-                if col_l1.button("✅ Đồng ý chỉnh tự động", type="primary", use_container_width=True, disabled=len(tu_dong) == len(thay_ghim), help="Áp dụng đúng các giờ app gợi ý ban đầu"):
+                if col_l1.button(":material/check_circle: Đồng ý chỉnh tự động", type="primary", use_container_width=True, disabled=len(tu_dong) == len(thay_ghim), help="Áp dụng đúng các giờ app gợi ý ban đầu"):
                     luu_chinh_gio(bc_ht, luot_ht, tu_dong, ghim, "tự động theo gợi ý")
                     st.rerun()
-                if col_l2.button("✍️ Lưu theo giờ tôi đã sửa", use_container_width=True, disabled=not da_sua or bool(loi_bang), help="Sửa bảng ở trên trước khi bấm"):
+                if col_l2.button(":material/edit: Lưu theo giờ tôi đã sửa", use_container_width=True, disabled=not da_sua or bool(loi_bang), help="Sửa bảng ở trên trước khi bấm"):
                     luu_chinh_gio(bc_ht, luot_ht, thay_bang, ghim, "chỉnh thủ công")
                     st.rerun()
-                if ghim and col_l3.button("📌 Chỉ lưu lượt này", use_container_width=True, help="Các lượt bị ảnh hưởng giữ giờ cũ và được báo xung đột để chỉnh sau"):
+                if ghim and col_l3.button(":material/push_pin: Chỉ lưu lượt này", use_container_width=True, help="Các lượt bị ảnh hưởng giữ giờ cũ và được báo xung đột để chỉnh sau"):
                     luu_chinh_gio(bc_ht, luot_ht, thay_ghim, ghim, "chưa xử lý lượt bị ảnh hưởng")
                     st.rerun()
             else:
                 if not ghim: st.success("Lịch không còn xung đột.")
                 col_l1, _, _, col_l4 = st.columns([1.4, 1.4, 1.3, 0.8])
-                if ghim and col_l1.button("💾 Vẫn lưu giờ này", type="primary", use_container_width=True):
+                if ghim and col_l1.button(":material/save: Vẫn lưu giờ này", type="primary", use_container_width=True):
                     luu_chinh_gio(bc_ht, luot_ht, thay_ghim, ghim, "")
                     st.rerun()
             if col_l4.button("Hủy", use_container_width=True, key="cg_huy"):
@@ -2939,7 +3000,7 @@ if df_schedule_ready:
             with st.container(border=True):
                 _ma_goc = df_schedule['Nhan_Vien'].str.replace(" (Theo dõi)", "", regex=False)
                 _ten_ma = dict(zip(_ma_goc, df_schedule['Ten_NV_Full'].str.replace(" (Theo dõi)", "", regex=False)))
-                nv_chon = st.selectbox("👨‍⚕️ Tra cứu lịch Nhân viên:", options=[""] + list(_ten_ma), format_func=lambda m: f"{_ten_ma[m]} ({m})" if m else "-- Chọn Nhân viên --")
+                nv_chon = st.selectbox(":material/badge: Tra cứu lịch Nhân viên:", options=[""] + list(_ten_ma), format_func=lambda m: f"{_ten_ma[m]} ({m})" if m else "-- Chọn Nhân viên --")
                 if nv_chon:
                     df_nv = df_schedule[_ma_goc == nv_chon].sort_values(by='Start')
                     df_nv_view = df_nv[['Start_str', 'Finish_str', 'Task', 'Ten_BN', 'Ghi_Chu_TD']].rename(
@@ -2951,7 +3012,7 @@ if df_schedule_ready:
         with col_tc_bn:
             with st.container(border=True):
                 _ten_bn_ma = dict(zip(df_schedule['Ma_BN'].astype(str), df_schedule['Ten_BN'].astype(str)))
-                bn_chon = st.selectbox("🛏️ Tra cứu lịch Bệnh nhân:", options=[""] + list(_ten_bn_ma), format_func=lambda m: f"{_ten_bn_ma[m]} ({m})" if m else "-- Chọn Bệnh nhân --")
+                bn_chon = st.selectbox(":material/bed: Tra cứu lịch Bệnh nhân:", options=[""] + list(_ten_bn_ma), format_func=lambda m: f"{_ten_bn_ma[m]} ({m})" if m else "-- Chọn Bệnh nhân --")
                 if bn_chon:
                     df_bn = df_schedule[df_schedule['Ma_BN'].astype(str) == bn_chon].sort_values(by='Start')
                     df_bn_view = df_bn[['Start_str', 'Finish_str', 'Task', 'Ten_NV_Full', 'Ghi_Chu_TD']].rename(
@@ -2960,7 +3021,7 @@ if df_schedule_ready:
                     df_bn_view.insert(0, 'STT', range(1, len(df_bn_view) + 1))
                     st.dataframe(style_schedule_table(df_bn_view), hide_index=True, use_container_width=True)
 
-        with st.expander("📊 HIỂN THỊ / THU GỌN BIỂU ĐỒ GANTT", expanded=False):
+        with st.expander(":material/bar_chart: HIỂN THỊ / THU GỌN BIỂU ĐỒ GANTT", expanded=False):
             def sort_nv_group(name): return (name.replace(" (Theo dõi)", ""), 1 if " (Theo dõi)" in name else 0)
             y_order = sorted(df_schedule['Nhan_Vien'].unique(), key=sort_nv_group)
 
@@ -3025,26 +3086,26 @@ with st.container(border=True, key="sec_block_05"):
             diff_msgs.append(f"**{r_m['Ten_May']}**: {sl_now} máy *(mặc định {sl_def})*")
 
     if diff_msgs:
-        st.info("📌 **Đã điều chỉnh số lượng máy thực tế:** " + " · ".join(diff_msgs))
+        st.info(":material/push_pin: **Đã điều chỉnh số lượng máy thực tế:** " + " · ".join(diff_msgs))
     if zero_msgs:
-        st.warning("⚠️ **Máy đang ngưng hoạt động (SL = 0):** " + ", ".join(zero_msgs) + " — Các thủ thuật dùng máy này sẽ không thể xếp lịch.")
+        st.warning(":material/warning: **Máy đang ngưng hoạt động (SL = 0):** " + ", ".join(zero_msgs) + " — Các thủ thuật dùng máy này sẽ không thể xếp lịch.")
 
-    with st.expander(f"🎛️ Bấm để mở / thu gọn bảng điều chỉnh số lượng máy ({total_may} / {total_def} máy đang hoạt động)", expanded=False):
+    with st.expander(f":material/tune: Bấm để mở / thu gọn bảng điều chỉnh số lượng máy ({total_may} / {total_def} máy đang hoạt động)", expanded=False):
         col_m_info, col_m_reset = st.columns([3.5, 1.2])
         with col_m_info:
             if st.session_state.is_admin:
-                st.caption(f"🛡️ **Đang ở chế độ Admin:** Mọi thay đổi số lượng máy tại đây sẽ tự động lưu thành **mặc định mới** (không bị reset lại). Tổng mặc định hiện tại: **{total_def}** máy.")
+                st.caption(f":material/shield_person: **Đang ở chế độ Admin:** Mọi thay đổi số lượng máy tại đây sẽ tự động lưu thành **mặc định mới** (không bị reset lại). Tổng mặc định hiện tại: **{total_def}** máy.")
             else:
-                st.caption(f"⚙️ Nhập số lượng máy thực tế hoạt động trong ngày (mặc định tổng **{total_def}** máy). Thuật toán sẽ xếp lịch dựa trên số lượng máy bạn nhập (nhập **0** nếu máy đang bảo trì/hỏng).")
+                st.caption(f":material/settings: Nhập số lượng máy thực tế hoạt động trong ngày (mặc định tổng **{total_def}** máy). Thuật toán sẽ xếp lịch dựa trên số lượng máy bạn nhập (nhập **0** nếu máy đang bảo trì/hỏng).")
         with col_m_reset:
-            if st.button("🔄 Khôi phục mặc định", use_container_width=True, key="btn_reset_may"):
+            if st.button(":material/restart_alt: Khôi phục mặc định", use_container_width=True, key="btn_reset_may"):
                 st.session_state.may_data = get_default_may()
                 st.session_state.may_ver = st.session_state.get('may_ver', 0) + 1
                 st.session_state.may_ed_ver = st.session_state.get('may_ed_ver', 0) + 1
                 save_may_data_db(st.session_state.may_data, date_str)
                 st.rerun()
 
-        tab_m_quick, tab_m_detail = st.tabs(["🎛️ Điều chỉnh nhanh theo ô số", "📋 Bảng chi tiết & Ghi chú tình trạng máy"])
+        tab_m_quick, tab_m_detail = st.tabs([":material/dialpad: Điều chỉnh nhanh theo ô số", ":material/table_view: Bảng chi tiết & Ghi chú tình trạng máy"])
         with tab_m_quick:
             may_df_cur = st.session_state.may_data
             new_sl_values = []
@@ -3057,7 +3118,7 @@ with st.container(border=True, key="sec_block_05"):
                             cur_sl = int(r_m['So_Luong'])
                             def_sl = int(r_m['So_Luong_Mac_Dinh'])
                             val_m = st.number_input(
-                                f"🎛️ {r_m['Ten_May']} (MĐ: {def_sl})",
+                                f":material/monitor_heart: {r_m['Ten_May']} (MĐ: {def_sl})",
                                 min_value=0, max_value=100, value=cur_sl, step=1,
                                 help=f"Thủ thuật: {r_m['Thu_Thuat']} · Phụ trách: {r_m['Phu_Trach']} · {r_m['Thoi_Gian']} · Mặc định: {def_sl} máy",
                                 key=f"may_num_{idx_m}_{st.session_state.get('may_ver', 0)}"
@@ -3127,7 +3188,7 @@ with st.container(border=True, key="sec_block_05"):
 # ==========================================
 with st.container(border=True, key="sec_block_06"):
     section_header("06", "NHẬT KÝ XẾP LỊCH", f"Lưu {DATA_RETENTION_DAYS} ngày", "#475569", accent="slate")
-    if st.toggle("📜 Hiện nhật ký", key="hien_nhat_ky"):
+    if st.toggle(":material/history: Hiện nhật ký", key="hien_nhat_ky"):
         nk = doc_nhat_ky()
         col_nk1, col_nk2 = st.columns(2)
         nk_ngay = col_nk1.radio("Phạm vi", [f"Lịch ngày {selected_date.strftime('%d/%m/%Y')}", "Tất cả"], horizontal=True, key="nk_ngay")
@@ -3191,7 +3252,7 @@ def ve_cot(df, x, y, ngang=False):
 
 with st.container(border=True, key="sec_block_07"):
     section_header("07", "THỐNG KÊ THÁNG", "Theo lịch đã xếp", "#0D9488", accent="teal")
-    if st.toggle("📊 Hiện thống kê", key="hien_thong_ke"):
+    if st.toggle(":material/bar_chart: Hiện thống kê", key="hien_thong_ke"):
         _thang_nay = date_str[:7]
         try:
             _cac_thang = KHO.thang_co_tk() if KHO else [f[3:10] for f in os.listdir() if re.fullmatch(r'tk_\d{4}-\d{2}-\d{2}\.json', f)]
@@ -3227,7 +3288,7 @@ with st.container(border=True, key="sec_block_07"):
             with pd.ExcelWriter(_bo_tk, engine='openpyxl') as _w:
                 for _ten, _df in bang_tk.items():
                     _df.map(lambda v: safe_excel_cell(v) if isinstance(v, str) else v).rename(columns=safe_excel_cell).to_excel(_w, index=False, sheet_name=_ten)
-            st.download_button("📥 Tải thống kê (Excel)", data=_bo_tk.getvalue(), file_name=f"ThongKe_YHCT_{tk_thang[5:]}{tk_thang[:4]}.xlsx")
+            st.download_button(":material/download: Tải thống kê (Excel)", data=_bo_tk.getvalue(), file_name=f"ThongKe_YHCT_{tk_thang[5:]}{tk_thang[:4]}.xlsx")
             st.caption(f"Số liệu tính theo lịch đã xếp trong app, không phải số lượt thực tế đã làm. Lưu {THANG_GIU_THONG_KE} tháng, chỉ gồm mã BN, không có tên.")
         elif so_lieu is not None: st.info("Tháng này chưa có lịch nào được xếp.")
 
